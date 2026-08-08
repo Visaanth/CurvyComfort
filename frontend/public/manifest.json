@@ -1,0 +1,23 @@
+{
+  "short_name": "CurvyComfort",
+  "name": "Curvy Comfort Boutique",
+  "icons": [
+    {
+      "src": "/logo.jpg",
+      "type": "image/jpeg",
+      "sizes": "192x192 512x512"
+    },
+    {
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#ffffff",
+  "theme_color": "#6b21a8",
+  "display": "standalone",
+  "orientation": "portrait",
+  "description": "Curvy Comfort - Premium Plus-Size Luxury Fashion Boutique",
+  "categories": ["shopping", "lifestyle", "fashion"]
+}
