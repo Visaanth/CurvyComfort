@@ -9,6 +9,8 @@ import pg from 'pg';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+import fs from 'fs';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -26,6 +28,9 @@ const PORT = process.env.PORT || 5000;
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(cors());
+
+// Serve local uploaded images statically
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // --- DATABASE CONFIGURATION ---
 const dbUrl = process.env.DATABASE_URL;
@@ -184,10 +189,6 @@ async function uploadBase64Image(base64Str, folder = 'product_imgs') {
   if (!base64Str || !base64Str.startsWith('data:')) {
     return base64Str; // Return as is if already a URL or empty
   }
-  if (!supabase) {
-    console.warn('Supabase client not initialized, storing as base64 instead.');
-    return base64Str;
-  }
 
   try {
     const matches = base64Str.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
@@ -205,27 +206,40 @@ async function uploadBase64Image(base64Str, folder = 'product_imgs') {
     else if (mimeType.includes('webp')) ext = 'webp';
     else if (mimeType.includes('gif')) ext = 'gif';
 
-    const filename = `${folder}/${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
+    if (supabase) {
+      try {
+        const filename = `${folder}/${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
 
-    const { data, error } = await supabase.storage
-      .from(process.env.SUPABASE_BUCKET || 'imgs')
-      .upload(filename, buffer, {
-        contentType: mimeType,
-        upsert: true
-      });
+        const { data, error } = await supabase.storage
+          .from(process.env.SUPABASE_BUCKET || 'imgs')
+          .upload(filename, buffer, {
+            contentType: mimeType,
+            upsert: true
+          });
 
-    if (error) {
-      throw new Error(`Supabase storage upload error: ${error.message}`);
+        if (!error) {
+          const { data: publicUrlData } = supabase.storage
+            .from(process.env.SUPABASE_BUCKET || 'imgs')
+            .getPublicUrl(filename);
+          return publicUrlData.publicUrl;
+        }
+      } catch (sbErr) {
+        console.warn('Supabase upload warning, falling back to local storage:', sbErr.message);
+      }
     }
 
-    const { data: publicUrlData } = supabase.storage
-      .from(process.env.SUPABASE_BUCKET || 'imgs')
-      .getPublicUrl(filename);
-
-    return publicUrlData.publicUrl;
+    // Fallback: Store locally in /uploads directory
+    const folderDir = path.join(__dirname, 'uploads', folder);
+    if (!fs.existsSync(folderDir)) {
+      fs.mkdirSync(folderDir, { recursive: true });
+    }
+    const localFileName = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
+    const localFilePath = path.join(folderDir, localFileName);
+    fs.writeFileSync(localFilePath, buffer);
+    return `/uploads/${folder}/${localFileName}`;
   } catch (err) {
-    console.error('Error uploading image to Supabase:', err);
-    return base64Str; // Fallback to storing as base64 if upload fails
+    console.error('Error uploading image:', err);
+    return base64Str; // Fallback to base64 if local write fails
   }
 }
 

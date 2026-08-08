@@ -546,6 +546,8 @@ export default function App() {
         if (brandLogoBase64) {
           setBrandLogo(brandLogoBase64);
           localStorage.setItem('curvy_comfort_brand_logo', brandLogoBase64);
+          const faviconLink = document.getElementById('favicon-link');
+          if (faviconLink) faviconLink.href = brandLogoBase64;
         }
         if (brandHeroBase64) {
           setBrandHero(brandHeroBase64);
@@ -597,28 +599,82 @@ export default function App() {
       setProdImagePreview(event.target.result);
     };
     reader.readAsDataURL(file);
+  // Image Validation & Client-side Compression Helper (max 5MB, format check, canvas resize)
+  const validateAndCompressImage = (file, maxWidth = 1200, maxHeight = 1200, quality = 0.82) => {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('No file selected'));
+      
+      const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+      const fileType = file.type ? file.type.toLowerCase() : '';
+      
+      if (fileType && !validTypes.includes(fileType) && !file.name.match(/\.(jpg|jpeg|png|webp|gif)$/i)) {
+        return reject(new Error('Invalid image format! Please upload a JPG, PNG, WEBP, or GIF image.'));
+      }
+      
+      const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5MB limit
+      if (file.size > MAX_SIZE_BYTES) {
+        return reject(new Error(`File size is too large (${(file.size / (1024 * 1024)).toFixed(2)}MB). Maximum allowed size is 5MB.`));
+      }
+      
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          let width = img.width;
+          let height = img.height;
+          
+          if (width > maxWidth || height > maxHeight) {
+            if (width > height) {
+              height = Math.round((height * maxWidth) / width);
+              width = maxWidth;
+            } else {
+              width = Math.round((width * maxHeight) / height);
+              height = maxHeight;
+            }
+          }
+          
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          
+          const outputType = fileType === 'image/png' ? 'image/png' : 'image/jpeg';
+          const compressedDataUrl = canvas.toDataURL(outputType, quality);
+          resolve(compressedDataUrl);
+        };
+        img.onerror = () => reject(new Error('Failed to read image file content.'));
+        img.src = e.target.result;
+      };
+      reader.onerror = () => reject(new Error('Failed to load file from disk.'));
+      reader.readAsDataURL(file);
+    });
   };
 
-  const handleBrandingLogoChange = (e) => {
+  const handleBrandingLogoChange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setBrandLogoBase64(event.target.result);
-      setLogoPreview(event.target.result);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressedDataUrl = await validateAndCompressImage(file, 600, 600, 0.85);
+      setBrandLogoBase64(compressedDataUrl);
+      setLogoPreview(compressedDataUrl);
+    } catch (err) {
+      alert(err.message);
+      e.target.value = '';
+    }
   };
 
-  const handleBrandingHeroChange = (e) => {
+  const handleBrandingHeroChange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setBrandHeroBase64(event.target.result);
-      setHeroPreview(event.target.result);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressedDataUrl = await validateAndCompressImage(file, 1600, 1000, 0.82);
+      setBrandHeroBase64(compressedDataUrl);
+      setHeroPreview(compressedDataUrl);
+    } catch (err) {
+      alert(err.message);
+      e.target.value = '';
+    }
   };
 
   // Helper rating stars
