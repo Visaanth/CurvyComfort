@@ -363,11 +363,32 @@ export default function App() {
   const getProductWhatsAppUrl = (product, extraNote = '') => {
     if (!product) return `https://wa.me/${WHATSAPP_NUMBER}`;
     try {
-      const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://curvycomfort.vercel.app';
+      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://curvycomfort.vercel.app';
       const numPrice = Number(product.price) || 0;
       const priceStr = numPrice.toLocaleString('en-IN');
       const catStr = String(product.category || 'fashion').toUpperCase();
-      const text = `Hello Curvy Comfort! I want to order from your website:\n\n📌 *Product:* ${product.name || 'Boutique Item'}\n💰 *Price:* ₹${priceStr}\n🏷️ *Category:* ${catStr}\n🔗 *Link:* ${currentUrl}\n${extraNote ? `\n💬 *Note:* ${extraNote}\n` : ''}\nPlease confirm size availability and payment options. Thank you!`;
+
+      let photoUrl = '';
+      if (product.images && product.images.length > 0 && product.images[0]) {
+        photoUrl = product.images[0];
+      } else if (product.image) {
+        photoUrl = product.image;
+      }
+
+      let formattedPhoto = '';
+      if (photoUrl && !photoUrl.startsWith('data:image')) {
+        formattedPhoto = photoUrl.startsWith('http') ? photoUrl : `${originUrl}${photoUrl.startsWith('/') ? '' : '/'}${photoUrl}`;
+      }
+
+      let text = `🛍️ *CURVY COMFORT BOUTIQUE - ORDER INQUIRY*\n\n📌 *Product:* ${product.name || 'Boutique Item'}\n💰 *Price:* ₹${priceStr}\n🏷️ *Category:* ${catStr}\n`;
+      if (formattedPhoto) {
+        text += `🖼️ *Photo:* ${formattedPhoto}\n`;
+      }
+      if (extraNote) {
+        text += `💬 *Note:* ${extraNote}\n`;
+      }
+      text += `\nPlease confirm size availability and payment options. Thank you!`;
+
       return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
     } catch (e) {
       return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to order a product from your boutique.')}`;
@@ -376,34 +397,39 @@ export default function App() {
 
   const getWhatsAppCheckoutUrl = () => {
     if (!cart || cart.length === 0) {
-      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order.')}`;
+      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order from your boutique.')}`;
     }
     try {
+      const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://curvycomfort.vercel.app';
       let subtotal = 0;
-      let itemsMessage = '';
+      let itemsList = '';
+
       cart.forEach((item, index) => {
         const numPrice = Number(item.price) || 0;
         const qty = Number(item.quantity) || 1;
         const itemTotal = numPrice * qty;
         subtotal += itemTotal;
-        const catStr = String(item.category || 'style').toUpperCase();
-        itemsMessage += `${index + 1}. ${item.name || 'Boutique Item'} (${catStr}) - Qty: ${qty} - ₹${numPrice.toLocaleString('en-IN')}\n`;
-      });
-      const welcomeText = `Hello Curvy Comfort! I would like to place an order:\n\n*ORDER DETAILS:*\n${itemsMessage}\n*SUBTOTAL:* ₹${subtotal.toLocaleString('en-IN')}.00\n\nPlease confirm availability and payment details. Thank you!`;
-      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(welcomeText)}`;
-    } catch (e) {
-      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order.')}`;
-    }
-  };
+        const catStr = String(item.category || 'fashion').toUpperCase();
 
-  const navigateToWhatsApp = (url) => {
-    try {
-      const win = window.open(url, '_blank', 'noopener,noreferrer');
-      if (!win || win.closed || typeof win.closed === 'undefined') {
-        window.location.href = url;
-      }
-    } catch (err) {
-      window.location.href = url;
+        let photoUrl = item.image || (item.images && item.images[0]) || '';
+        let formattedPhoto = '';
+        if (photoUrl && !photoUrl.startsWith('data:image')) {
+          formattedPhoto = photoUrl.startsWith('http') ? photoUrl : `${originUrl}${photoUrl.startsWith('/') ? '' : '/'}${photoUrl}`;
+        }
+
+        itemsList += `\n*${index + 1}. ${item.name || 'Boutique Item'}*\n`;
+        itemsList += `   • Qty: ${qty} x ₹${numPrice.toLocaleString('en-IN')} = ₹${itemTotal.toLocaleString('en-IN')}\n`;
+        itemsList += `   • Category: ${catStr}\n`;
+        if (formattedPhoto) {
+          itemsList += `   • Photo: ${formattedPhoto}\n`;
+        }
+      });
+
+      let text = `🛍️ *CURVY COMFORT BOUTIQUE - NEW CUSTOMER ORDER*\n\n📋 *ORDER DETAILS:*${itemsList}\n💵 *TOTAL AMOUNT:* ₹${subtotal.toLocaleString('en-IN')}.00\n\nPlease confirm product availability, shipping address, and payment options. Thank you!`;
+
+      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+    } catch (e) {
+      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order from your boutique.')}`;
     }
   };
 
@@ -413,11 +439,8 @@ export default function App() {
       const waUrl = getProductWhatsAppUrl(product, extraNote);
       const numPrice = Number(product.price) || 0;
       trackAnalyticsEvent('begin_checkout', { value: numPrice, currency: 'INR', items: [{ id: product.id, name: product.name, price: numPrice }] });
-      navigateToWhatsApp(waUrl);
     } catch (err) {
       console.error('Direct WhatsApp order error:', err);
-      const fallbackUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order from your boutique.')}`;
-      window.location.href = fallbackUrl;
     }
   };
 
@@ -452,26 +475,8 @@ export default function App() {
     if (!cart || cart.length === 0) return;
 
     try {
-      let subtotal = 0;
-      let itemsMessage = '';
-
-      cart.forEach((item, index) => {
-        const numPrice = Number(item.price) || 0;
-        const qty = Number(item.quantity) || 1;
-        const itemTotal = numPrice * qty;
-        subtotal += itemTotal;
-        const catStr = String(item.category || 'style').toUpperCase();
-        const priceStr = numPrice.toLocaleString('en-IN');
-        itemsMessage += `${index + 1}. ${item.name || 'Boutique Item'} (${catStr}) - Qty: ${qty} - ₹${priceStr}\n`;
-      });
-
-      const welcomeText = `Hello Curvy Comfort! I would like to place an order:\n\n*ORDER DETAILS:*\n${itemsMessage}\n*SUBTOTAL:* ₹${subtotal.toLocaleString('en-IN')}.00\n\nPlease confirm availability and payment details. Thank you!`;
-      const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(welcomeText)}`;
-
+      const subtotal = cart.reduce((tot, item) => tot + ((Number(item.price) || 0) * (Number(item.quantity) || 1)), 0);
       trackAnalyticsEvent('begin_checkout', { value: subtotal, currency: 'INR', items: cart });
-
-      // Navigate to WhatsApp with popup blocker fallback
-      navigateToWhatsApp(whatsappUrl);
 
       // Asynchronously log the order to backend server
       fetch(`${API_BASE}/api/orders`, {
@@ -490,8 +495,6 @@ export default function App() {
       }).catch(err => console.error('Error logging order:', err));
     } catch (err) {
       console.error('Checkout error:', err);
-      const fallbackUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order from your store.')}`;
-      window.location.href = fallbackUrl;
     }
   };
 
