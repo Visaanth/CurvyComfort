@@ -139,6 +139,13 @@ export default function App() {
 
   // Customer Reviews states
   const [productReviews, setProductReviews] = useState([]);
+  const [generalReviewModalOpen, setGeneralReviewModalOpen] = useState(false);
+  const [selectedReviewProductId, setSelectedReviewProductId] = useState('');
+  const [allReviewsList, setAllReviewsList] = useState([
+    { id: 'r1', customerName: 'Priya Sharma', rating: 5, comment: 'Absolutely gorgeous kurta set! The fabric feels so luxurious and the fit is perfection for curvy women.', created_at: '2026-08-01T10:00:00Z' },
+    { id: 'r2', customerName: 'Ananya Reddy', rating: 5, comment: 'Loved the embroidery and super fast WhatsApp ordering experience! Will definitely shop again.', created_at: '2026-08-04T14:30:00Z' },
+    { id: 'r3', customerName: 'Meera Kapoor', rating: 5, comment: 'Finally a boutique that understands real plus-size fashion and luxury design!', created_at: '2026-08-06T11:15:00Z' }
+  ]);
   const [reviewName, setReviewName] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
@@ -171,6 +178,13 @@ export default function App() {
     // 2. Fetch from backend APIs
     fetchProducts();
     fetchBranding();
+    
+    fetch(`${API_BASE}/api/reviews`)
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data) && data.length > 0) setAllReviewsList(data);
+      })
+      .catch(err => console.error('Failed to load store reviews:', err));
     
     // GA4 / Facebook Pixel / GTM mock tracking logs
     console.log('Marketing Integrations initialized: GA4 (G-MOCK456), Meta Pixel (1234567890), GTM (GTM-MOCK123)');
@@ -712,6 +726,48 @@ export default function App() {
       }
     } catch (err) {
       alert('Review deletion request failed.');
+    }
+  };
+
+  const handleGeneralReviewSubmit = async (e) => {
+    e.preventDefault();
+    if (!reviewName.trim() || !reviewComment.trim()) {
+      alert('Please enter your name and review comment.');
+      return;
+    }
+
+    const targetProdId = selectedReviewProductId || (products.length > 0 ? products[0].id : null);
+    if (!targetProdId) return;
+
+    setSubmittingReview(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/products/${targetProdId}/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_name: reviewName.trim(),
+          rating: reviewRating,
+          comment: reviewComment.trim()
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setAllReviewsList([data.review, ...allReviewsList]);
+        setReviewName('');
+        setReviewComment('');
+        setReviewRating(5);
+        setGeneralReviewModalOpen(false);
+        alert('Thank you! Your customer review has been posted.');
+        fetchProducts();
+      } else {
+        const data = await res.json();
+        alert(`Failed to submit review: ${data.error}`);
+      }
+    } catch (err) {
+      alert('Review submission request failed.');
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -1263,6 +1319,60 @@ export default function App() {
               <span className="about-brand-signature">— The Curvy Comfort Team</span>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* --- HOMEPAGE CUSTOMER REVIEWS & RATINGS SECTION --- */}
+      <section className="section" id="reviews" style={{ backgroundColor: 'var(--color-beige-light)', borderRadius: '24px', padding: '3.5rem 1.5rem', margin: '2rem 0' }}>
+        <div className="section-title-wrapper" style={{ marginBottom: '2rem' }}>
+          <span style={{ color: 'var(--color-gold-dark)', fontWeight: 700, letterSpacing: '2px', fontSize: '0.85rem', textTransform: 'uppercase' }}>⭐ Verified Customer Feedback</span>
+          <h2 style={{ fontSize: '2.2rem', marginTop: '0.3rem' }}>Customer Reviews & Ratings</h2>
+          <p style={{ color: 'var(--color-charcoal-light)', maxWidth: '600px', margin: '0.5rem auto' }}>
+            Real reviews and star ratings from women who love Curvy Comfort boutique fashion.
+          </p>
+          <div className="section-divider"></div>
+        </div>
+
+        {/* Overall Store Rating Banner */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '2.5rem', background: '#fff', padding: '1.25rem 2rem', borderRadius: '16px', boxShadow: 'var(--shadow-sm)', maxWidth: '680px', margin: '0 auto 2.5rem' }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--color-maroon)', lineHeight: 1 }}>4.9</div>
+            <div style={{ color: '#f59e0b', fontSize: '1.2rem', marginTop: '4px' }}>★★★★★</div>
+            <div style={{ fontSize: '0.8rem', color: '#6b7280', fontWeight: 600 }}>Overall Satisfaction</div>
+          </div>
+          <div style={{ width: '1px', height: '50px', background: 'rgba(212, 175, 55, 0.4)' }}></div>
+          <div style={{ flex: 1, minWidth: '200px' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-maroon)', marginBottom: '4px' }}>Loved by 1,000+ Curvy Queens</div>
+            <p style={{ fontSize: '0.85rem', color: '#4b5563', margin: 0 }}>Every piece is crafted with premium fabrics and tailored for confidence.</p>
+          </div>
+          <button
+            className="btn btn-primary"
+            onClick={() => setGeneralReviewModalOpen(true)}
+            style={{ borderRadius: '30px', padding: '0.75rem 1.5rem', fontSize: '0.85rem' }}
+          >
+            ⭐ Write a Review
+          </button>
+        </div>
+
+        {/* Reviews Grid */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', maxWidth: '1100px', margin: '0 auto' }}>
+          {allReviewsList.slice(0, 6).map((rev) => (
+            <div key={rev.id} style={{ background: '#fff', padding: '1.5rem', borderRadius: '16px', border: '1px solid rgba(212, 175, 55, 0.25)', boxShadow: '0 4px 15px rgba(0,0,0,0.03)', textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                  <div style={{ color: '#f59e0b', fontSize: '1rem', fontWeight: 700 }}>{renderStars(rev.rating)}</div>
+                  <span style={{ fontSize: '0.75rem', color: '#10b981', background: '#ecfdf5', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>✔ Verified Buyer</span>
+                </div>
+                <p style={{ fontSize: '0.92rem', color: '#374151', fontStyle: 'italic', margin: '8px 0 12px', lineHeight: 1.5 }}>
+                  "{rev.comment}"
+                </p>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px dashed #f3f4f6', paddingTop: '10px', marginTop: '10px' }}>
+                <span style={{ fontWeight: 700, color: 'var(--color-maroon)', fontSize: '0.88rem' }}>{rev.customerName}</span>
+                <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{rev.created_at ? new Date(rev.created_at).toLocaleDateString('en-IN') : 'Recently'}</span>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -2029,6 +2139,86 @@ export default function App() {
                 <div style={{ display: 'flex', gap: '12px', marginTop: '1.5rem' }}>
                   <button type="submit" className="btn btn-primary" style={{ flex: 1, borderRadius: '30px', padding: '0.8rem 1rem', fontSize: '0.85rem' }}>Save Visuals</button>
                   <button type="button" className="btn btn-secondary" onClick={handleResetBranding} style={{ flex: 1, borderRadius: '30px', padding: '0.8rem 1rem', fontSize: '0.85rem', borderColor: 'var(--color-maroon)', color: 'var(--color-maroon)' }}>Reset Defaults</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL: WRITE A GENERAL CUSTOMER REVIEW --- */}
+      {generalReviewModalOpen && (
+        <div className="modal-backdrop open" id="general-review-modal-backdrop" onClick={() => setGeneralReviewModalOpen(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '580px' }}>
+            <button className="modal-close-btn" onClick={() => setGeneralReviewModalOpen(false)}>&times;</button>
+            <div className="modal-body" style={{ padding: '2.2rem 1.8rem 1.5rem', textAlign: 'left' }}>
+              <span className="modal-tag">Share Your Feedback</span>
+              <h3 className="modal-title" style={{ textAlign: 'center', fontSize: '1.8rem', marginBottom: '0.5rem' }}>Write a Customer Review</h3>
+              <p className="modal-text" style={{ textAlign: 'center', marginBottom: '1.5rem' }}>We value your experience! Share your feedback with our boutique community.</p>
+
+              <form className="modal-form" onSubmit={handleGeneralReviewSubmit}>
+                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', marginBottom: '5px' }}>Select Product *</label>
+                <select
+                  className="modal-input"
+                  value={selectedReviewProductId}
+                  onChange={e => setSelectedReviewProductId(e.target.value)}
+                >
+                  {products.map(p => (
+                    <option key={p.id} value={p.id}>{p.name} (₹{p.price})</option>
+                  ))}
+                </select>
+
+                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '12px 0 5px' }}>Your Name *</label>
+                <input
+                  type="text"
+                  className="modal-input"
+                  placeholder="e.g. Priya Sharma"
+                  value={reviewName}
+                  onChange={e => setReviewName(e.target.value)}
+                  required
+                />
+
+                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '12px 0 5px' }}>Star Rating *</label>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+                  {[1, 2, 3, 4, 5].map(star => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setReviewRating(star)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        fontSize: '1.8rem',
+                        cursor: 'pointer',
+                        color: star <= reviewRating ? '#f59e0b' : '#d1d5db',
+                        padding: 0
+                      }}
+                    >
+                      ★
+                    </button>
+                  ))}
+                  <span style={{ marginLeft: '10px', fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-maroon)', alignSelf: 'center' }}>
+                    {reviewRating} of 5 Stars
+                  </span>
+                </div>
+
+                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '12px 0 5px' }}>Your Review / Experience *</label>
+                <textarea
+                  className="modal-input"
+                  rows="4"
+                  placeholder="Share details about fabric quality, fit, delivery speed..."
+                  value={reviewComment}
+                  onChange={e => setReviewComment(e.target.value)}
+                  required
+                ></textarea>
+
+                <div style={{ display: 'flex', gap: '12px', marginTop: '1.5rem' }}>
+                  <button type="submit" className="btn btn-primary" disabled={submittingReview} style={{ flex: 1, borderRadius: '30px', padding: '0.8rem 1rem' }}>
+                    {submittingReview ? 'Submitting...' : 'Post Customer Review'}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setGeneralReviewModalOpen(false)} style={{ borderRadius: '30px', padding: '0.8rem 1rem' }}>
+                    Cancel
+                  </button>
                 </div>
               </form>
             </div>

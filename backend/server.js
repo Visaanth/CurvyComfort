@@ -606,6 +606,18 @@ app.post('/api/orders', async (req, res) => {
 });
 
 // Reviews Endpoints
+app.get('/api/reviews', async (req, res) => {
+  try {
+    const reviews = await Review.findAll({
+      limit: 30,
+      order: [['created_at', 'DESC']]
+    });
+    res.status(200).json(reviews);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/products/:id/reviews', async (req, res) => {
   try {
     const { id } = req.params;
