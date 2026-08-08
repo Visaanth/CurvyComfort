@@ -722,6 +722,8 @@ export default function App() {
       setProdImagePreview(event.target.result);
     };
     reader.readAsDataURL(file);
+  };
+
   // Image Validation & Client-side Compression Helper (max 5MB, format check, canvas resize)
   const validateAndCompressImage = (file, maxWidth = 1200, maxHeight = 1200, quality = 0.82) => {
     return new Promise((resolve, reject) => {
