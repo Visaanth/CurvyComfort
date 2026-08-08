@@ -1679,13 +1679,16 @@ export default function App() {
               </div>
             </div>
             <div className="sticky-bar-actions">
-              <button
+              <a
+                href={getProductWhatsAppUrl(stickyBarProduct)}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="btn btn-primary"
                 onClick={() => triggerDirectWhatsAppOrder(stickyBarProduct)}
-                style={{ padding: '0.6rem 1.5rem', fontSize: '0.85rem' }}
+                style={{ padding: '0.5rem 1rem', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: '20px', whiteSpace: 'nowrap' }}
               >
-                Instant WhatsApp Buy
-              </button>
+                Instant Buy
+              </a>
             </div>
           </div>
         </div>

@@ -2201,32 +2201,74 @@ footer {
     padding: 2.5rem 1.5rem;
   }
   
+  /* Compact Single-Line Mobile Sticky Bar & Elevated Floating WhatsApp Widget */
   .sticky-bar {
-    padding: 0.65rem 0.85rem !important;
+    padding: 0.5rem 0.75rem !important;
     z-index: 95 !important;
-  }
-  
-  .sticky-bar-content {
-    gap: 0.5rem;
-    text-align: left;
-  }
-  
-  .sticky-bar-actions {
-    width: 100%;
-    justify-content: space-between;
+    height: 56px !important;
+    align-items: center !important;
+    box-sizing: border-box !important;
   }
 
-  /* Elevate floating WhatsApp widget above sticky bar on mobile */
+  .sticky-bar-content {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 0.5rem !important;
+    width: 100% !important;
+  }
+
+  .sticky-bar-product {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    gap: 8px !important;
+  }
+
+  .sticky-bar-img {
+    width: 32px !important;
+    height: 42px !important;
+    border-radius: 4px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .sticky-bar-title {
+    font-size: 0.8rem !important;
+    max-width: 120px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .sticky-bar-price {
+    font-size: 0.8rem !important;
+    line-height: 1.1 !important;
+  }
+
+  .sticky-bar-actions {
+    width: auto !important;
+    flex-shrink: 0 !important;
+  }
+
+  .sticky-bar-actions .btn, .sticky-bar-actions a {
+    padding: 0.5rem 0.9rem !important;
+    font-size: 0.78rem !important;
+    border-radius: 20px !important;
+    white-space: nowrap !important;
+    min-height: 36px !important;
+  }
+
+  /* Floating WhatsApp bubble sitting cleanly 16px above the 56px sticky bar */
   .whatsapp-widget {
-    bottom: 110px !important;
-    right: 15px !important;
+    bottom: 72px !important;
+    right: 14px !important;
     z-index: 98 !important;
   }
 
   .whatsapp-bubble {
-    width: 48px !important;
-    height: 48px !important;
-    font-size: 1.5rem !important;
+    width: 46px !important;
+    height: 46px !important;
+    font-size: 1.4rem !important;
     box-shadow: 0 4px 14px rgba(37, 211, 102, 0.4) !important;
   }
 
