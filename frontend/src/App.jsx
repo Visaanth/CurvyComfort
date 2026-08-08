@@ -346,6 +346,42 @@ export default function App() {
 
   const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || '916385190055';
 
+  const getProductWhatsAppUrl = (product, extraNote = '') => {
+    if (!product) return `https://wa.me/${WHATSAPP_NUMBER}`;
+    try {
+      const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://curvycomfort.vercel.app';
+      const numPrice = Number(product.price) || 0;
+      const priceStr = numPrice.toLocaleString('en-IN');
+      const catStr = String(product.category || 'fashion').toUpperCase();
+      const text = `Hello Curvy Comfort! I want to order from your website:\n\n📌 *Product:* ${product.name || 'Boutique Item'}\n💰 *Price:* ₹${priceStr}\n🏷️ *Category:* ${catStr}\n🔗 *Link:* ${currentUrl}\n${extraNote ? `\n💬 *Note:* ${extraNote}\n` : ''}\nPlease confirm size availability and payment options. Thank you!`;
+      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+    } catch (e) {
+      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to order a product from your boutique.')}`;
+    }
+  };
+
+  const getWhatsAppCheckoutUrl = () => {
+    if (!cart || cart.length === 0) {
+      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order.')}`;
+    }
+    try {
+      let subtotal = 0;
+      let itemsMessage = '';
+      cart.forEach((item, index) => {
+        const numPrice = Number(item.price) || 0;
+        const qty = Number(item.quantity) || 1;
+        const itemTotal = numPrice * qty;
+        subtotal += itemTotal;
+        const catStr = String(item.category || 'style').toUpperCase();
+        itemsMessage += `${index + 1}. ${item.name || 'Boutique Item'} (${catStr}) - Qty: ${qty} - ₹${numPrice.toLocaleString('en-IN')}\n`;
+      });
+      const welcomeText = `Hello Curvy Comfort! I would like to place an order:\n\n*ORDER DETAILS:*\n${itemsMessage}\n*SUBTOTAL:* ₹${subtotal.toLocaleString('en-IN')}.00\n\nPlease confirm availability and payment details. Thank you!`;
+      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(welcomeText)}`;
+    } catch (e) {
+      return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order.')}`;
+    }
+  };
+
   const navigateToWhatsApp = (url) => {
     try {
       const win = window.open(url, '_blank', 'noopener,noreferrer');
@@ -360,14 +396,8 @@ export default function App() {
   const triggerDirectWhatsAppOrder = (product, extraNote = '') => {
     if (!product) return;
     try {
-      const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://curvycomfort.vercel.app';
+      const waUrl = getProductWhatsAppUrl(product, extraNote);
       const numPrice = Number(product.price) || 0;
-      const priceStr = numPrice.toLocaleString('en-IN');
-      const catStr = String(product.category || 'fashion').toUpperCase();
-
-      const text = `Hello Curvy Comfort! I want to order from your website:\n\n📌 *Product:* ${product.name || 'Boutique Item'}\n💰 *Price:* ₹${priceStr}\n🏷️ *Category:* ${catStr}\n🔗 *Link:* ${currentUrl}\n${extraNote ? `\n💬 *Note:* ${extraNote}\n` : ''}\nPlease confirm size availability and payment options. Thank you!`;
-
-      const waUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
       trackAnalyticsEvent('begin_checkout', { value: numPrice, currency: 'INR', items: [{ id: product.id, name: product.name, price: numPrice }] });
       navigateToWhatsApp(waUrl);
     } catch (err) {
@@ -1411,7 +1441,16 @@ export default function App() {
                 <span>Subtotal:</span>
                 <span>₹{cart.reduce((tot, item) => tot + (item.price * item.quantity), 0).toLocaleString('en-IN')}.00</span>
               </div>
-              <button className="btn btn-primary" onClick={handleCheckout} style={{ width: '100%', borderRadius: '30px' }}>Place Order via WhatsApp</button>
+              <a
+                href={getWhatsAppCheckoutUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary"
+                onClick={handleCheckout}
+                style={{ width: '100%', borderRadius: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', textDecoration: 'none', color: '#fff', fontWeight: 700 }}
+              >
+                Place Order via WhatsApp
+              </a>
             </div>
           )}
         </div>
@@ -1816,15 +1855,17 @@ export default function App() {
 
               {/* ACTION BUTTONS */}
               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '2rem' }}>
-                <button
-                  type="button"
+                <a
+                  href={getProductWhatsAppUrl(activeDetailProduct)}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="btn btn-primary"
                   onClick={() => triggerDirectWhatsAppOrder(activeDetailProduct)}
-                  style={{ flex: '1 1 200px', borderRadius: '30px', padding: '0.85rem 1.2rem', backgroundColor: '#25D366', borderColor: '#25D366', color: '#fff', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                  style={{ flex: '1 1 200px', borderRadius: '30px', padding: '0.85rem 1.2rem', backgroundColor: '#25D366', borderColor: '#25D366', color: '#fff', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', textDecoration: 'none' }}
                 >
                   <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M12.012 2c-5.506 0-9.989 4.478-9.99 9.984 0 1.764.459 3.488 1.333 5.006L2 22l5.127-1.339a9.92 9.92 0 0 0 4.885 1.28h.004c5.507 0 9.99-4.478 9.99-9.985 0-2.667-1.038-5.174-2.925-7.06A9.923 9.923 0 0 0 12.012 2z"/></svg>
                   Order via WhatsApp
-                </button>
+                </a>
                 <button
                   type="button"
                   className="btn btn-secondary"
