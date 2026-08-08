@@ -346,13 +346,35 @@ export default function App() {
 
   const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || '916385190055';
 
-  const triggerDirectWhatsAppOrder = (product, extraNote = '') => {
-    const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://curvycomfort.vercel.app';
-    const text = `Hello Curvy Comfort! I want to order from your website:\n\n📌 *Product:* ${product.name}\n💰 *Price:* ₹${product.price.toLocaleString('en-IN')}\n🏷️ *Category:* ${(product.category || '').toUpperCase()}\n🔗 *Link:* ${currentUrl}\n${extraNote ? `\n💬 *Note:* ${extraNote}\n` : ''}\nPlease confirm size availability and payment options. Thank you!`;
+  const navigateToWhatsApp = (url) => {
+    try {
+      const win = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!win || win.closed || typeof win.closed === 'undefined') {
+        window.location.href = url;
+      }
+    } catch (err) {
+      window.location.href = url;
+    }
+  };
 
-    const waUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
-    trackAnalyticsEvent('begin_checkout', { value: product.price, currency: 'INR', items: [{ id: product.id, name: product.name, price: product.price }] });
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  const triggerDirectWhatsAppOrder = (product, extraNote = '') => {
+    if (!product) return;
+    try {
+      const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://curvycomfort.vercel.app';
+      const numPrice = Number(product.price) || 0;
+      const priceStr = numPrice.toLocaleString('en-IN');
+      const catStr = String(product.category || 'fashion').toUpperCase();
+
+      const text = `Hello Curvy Comfort! I want to order from your website:\n\n📌 *Product:* ${product.name || 'Boutique Item'}\n💰 *Price:* ₹${priceStr}\n🏷️ *Category:* ${catStr}\n🔗 *Link:* ${currentUrl}\n${extraNote ? `\n💬 *Note:* ${extraNote}\n` : ''}\nPlease confirm size availability and payment options. Thank you!`;
+
+      const waUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+      trackAnalyticsEvent('begin_checkout', { value: numPrice, currency: 'INR', items: [{ id: product.id, name: product.name, price: numPrice }] });
+      navigateToWhatsApp(waUrl);
+    } catch (err) {
+      console.error('Direct WhatsApp order error:', err);
+      const fallbackUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order from your boutique.')}`;
+      window.location.href = fallbackUrl;
+    }
   };
 
   const viewProductDetails = async (productId) => {
@@ -383,40 +405,50 @@ export default function App() {
   };
 
   const handleCheckout = () => {
-    if (cart.length === 0) return;
+    if (!cart || cart.length === 0) return;
 
-    let subtotal = 0;
-    let itemsMessage = '';
+    try {
+      let subtotal = 0;
+      let itemsMessage = '';
 
-    cart.forEach((item, index) => {
-      const itemTotal = item.price * item.quantity;
-      subtotal += itemTotal;
-      itemsMessage += `${index + 1}. ${item.name} (${(item.category || '').toUpperCase()}) - Qty: ${item.quantity} - ₹${itemTotal.toLocaleString('en-IN')}\n`;
-    });
+      cart.forEach((item, index) => {
+        const numPrice = Number(item.price) || 0;
+        const qty = Number(item.quantity) || 1;
+        const itemTotal = numPrice * qty;
+        subtotal += itemTotal;
+        const catStr = String(item.category || 'style').toUpperCase();
+        const priceStr = numPrice.toLocaleString('en-IN');
+        itemsMessage += `${index + 1}. ${item.name || 'Boutique Item'} (${catStr}) - Qty: ${qty} - ₹${priceStr}\n`;
+      });
 
-    const welcomeText = `Hello Curvy Comfort! I would like to place an order:\n\n*ORDER DETAILS:*\n${itemsMessage}\n*SUBTOTAL:* ₹${subtotal.toLocaleString('en-IN')}.00\n\nPlease confirm availability and payment details. Thank you!`;
-    const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(welcomeText)}`;
+      const welcomeText = `Hello Curvy Comfort! I would like to place an order:\n\n*ORDER DETAILS:*\n${itemsMessage}\n*SUBTOTAL:* ₹${subtotal.toLocaleString('en-IN')}.00\n\nPlease confirm availability and payment details. Thank you!`;
+      const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(welcomeText)}`;
 
-    trackAnalyticsEvent('begin_checkout', { value: subtotal, currency: 'INR', items: cart });
+      trackAnalyticsEvent('begin_checkout', { value: subtotal, currency: 'INR', items: cart });
 
-    // SYNCHRONOUS launch to prevent browser pop-up blocker
-    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      // Navigate to WhatsApp with popup blocker fallback
+      navigateToWhatsApp(whatsappUrl);
 
-    // Asynchronously log the order to backend server
-    fetch(`${API_BASE}/api/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: cart.map(item => ({
-          id: item.id,
-          name: item.name,
-          price: item.price,
-          quantity: item.quantity,
-          category: item.category
-        })),
-        total_price: subtotal
-      })
-    }).catch(err => console.error('Error logging order:', err));
+      // Asynchronously log the order to backend server
+      fetch(`${API_BASE}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: cart.map(item => ({
+            id: item.id,
+            name: item.name,
+            price: Number(item.price) || 0,
+            quantity: item.quantity,
+            category: item.category
+          })),
+          total_price: subtotal
+        })
+      }).catch(err => console.error('Error logging order:', err));
+    } catch (err) {
+      console.error('Checkout error:', err);
+      const fallbackUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hello Curvy Comfort! I would like to place an order from your store.')}`;
+      window.location.href = fallbackUrl;
+    }
   };
 
   // --- ADMIN ACTIONS ---
