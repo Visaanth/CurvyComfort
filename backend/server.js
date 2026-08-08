@@ -122,6 +122,32 @@ const Product = sequelize.define('Product', {
     type: DataTypes.TEXT('long'),
     allowNull: false
   },
+  images: {
+    type: DataTypes.TEXT('long'),
+    allowNull: true,
+    get() {
+      const rawValue = this.getDataValue('images');
+      if (rawValue) {
+        try {
+          const parsed = JSON.parse(rawValue);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch (e) {}
+      }
+      const singleImg = this.getDataValue('image');
+      return singleImg ? [singleImg] : [];
+    },
+    set(val) {
+      if (Array.isArray(val)) {
+        this.setDataValue('images', JSON.stringify(val));
+        if (val.length > 0) {
+          this.setDataValue('image', val[0]);
+        }
+      } else if (typeof val === 'string' && val.trim()) {
+        this.setDataValue('images', JSON.stringify([val]));
+        this.setDataValue('image', val);
+      }
+    }
+  },
   badge: {
     type: DataTypes.STRING(50),
     defaultValue: ''
@@ -179,6 +205,43 @@ const Order = sequelize.define('Order', {
   tableName: 'orders',
   timestamps: false
 });
+
+const Review = sequelize.define('Review', {
+  id: {
+    type: DataTypes.INTEGER,
+    primaryKey: true,
+    autoIncrement: true
+  },
+  productId: {
+    type: DataTypes.STRING(50),
+    allowNull: false,
+    field: 'product_id'
+  },
+  customerName: {
+    type: DataTypes.STRING(100),
+    allowNull: false,
+    field: 'customer_name'
+  },
+  rating: {
+    type: DataTypes.INTEGER,
+    allowNull: false
+  },
+  comment: {
+    type: DataTypes.TEXT,
+    allowNull: false
+  },
+  createdAt: {
+    type: DataTypes.DATE,
+    defaultValue: Sequelize.literal('CURRENT_TIMESTAMP'),
+    field: 'created_at'
+  }
+}, {
+  tableName: 'reviews',
+  timestamps: false
+});
+
+Product.hasMany(Review, { foreignKey: 'productId', as: 'reviews' });
+Review.belongsTo(Product, { foreignKey: 'productId' });
 
 // --- SUPABASE CLIENT & IMAGE UPLOADER ---
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -316,17 +379,31 @@ app.post('/api/products', async (req, res) => {
       return res.status(400).json({ error: "Missing JSON request body" });
     }
 
-    const requiredFields = ['name', 'price', 'category', 'image'];
+    const requiredFields = ['name', 'price', 'category'];
     for (const field of requiredFields) {
       if (!data[field]) {
         return res.status(400).json({ error: `Field '${field}' is required` });
       }
     }
 
-    const productId = data.id || `p_${Date.now()}`;
+    let inputImages = [];
+    if (Array.isArray(data.images) && data.images.length > 0) {
+      inputImages = data.images.filter(img => typeof img === 'string' && img.trim() !== '');
+    } else if (data.image) {
+      inputImages = [data.image];
+    }
 
-    // Upload base64 image to Supabase bucket if applicable
-    const imageUrl = await uploadBase64Image(data.image, 'product_imgs');
+    if (inputImages.length < 1 || inputImages.length > 4) {
+      return res.status(400).json({ error: "Each product must contain between 1 and 4 images" });
+    }
+
+    const processedImages = [];
+    for (const imgStr of inputImages) {
+      const uploadedUrl = await uploadBase64Image(imgStr, 'product_imgs');
+      processedImages.push(uploadedUrl);
+    }
+
+    const productId = data.id || `p_${Date.now()}`;
 
     const newProduct = await Product.create({
       id: productId,
@@ -336,7 +413,8 @@ app.post('/api/products', async (req, res) => {
       category: data.category,
       rating: data.rating || 4.8,
       reviewsCount: data.reviewsCount || 1,
-      image: imageUrl,
+      image: processedImages[0],
+      images: processedImages,
       badge: data.badge || '',
       isNew: data.isNew !== undefined ? data.isNew : true
     });
@@ -361,10 +439,29 @@ app.put('/api/products/:id', async (req, res) => {
     if (data.price !== undefined) product.price = data.price;
     if (data.category !== undefined) product.category = data.category;
     if (data.badge !== undefined) product.badge = data.badge;
-    if (data.image !== undefined && data.image) {
-      const imageUrl = await uploadBase64Image(data.image, 'product_imgs');
-      product.image = imageUrl;
+    
+    if (data.images !== undefined || data.image !== undefined) {
+      let inputImages = [];
+      if (Array.isArray(data.images) && data.images.length > 0) {
+        inputImages = data.images.filter(img => typeof img === 'string' && img.trim() !== '');
+      } else if (data.image) {
+        inputImages = [data.image];
+      }
+
+      if (inputImages.length < 1 || inputImages.length > 4) {
+        return res.status(400).json({ error: "Each product must contain between 1 and 4 images" });
+      }
+
+      const processedImages = [];
+      for (const imgStr of inputImages) {
+        const uploadedUrl = await uploadBase64Image(imgStr, 'product_imgs');
+        processedImages.push(uploadedUrl);
+      }
+
+      product.images = processedImages;
+      product.image = processedImages[0];
     }
+
     if (data.originalPrice !== undefined) product.originalPrice = data.originalPrice;
     if (data.isNew !== undefined) product.isNew = data.isNew;
 
@@ -503,6 +600,91 @@ app.post('/api/orders', async (req, res) => {
     });
 
     res.status(201).json(serializeOrder(newOrder));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Reviews Endpoints
+app.get('/api/products/:id/reviews', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const reviews = await Review.findAll({
+      where: { productId: id },
+      order: [['created_at', 'DESC']]
+    });
+    res.status(200).json(reviews);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/products/:id/reviews', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { customer_name, rating, comment } = req.body;
+
+    if (!customer_name || !comment || !rating) {
+      return res.status(400).json({ error: "Customer name, rating (1-5), and comment are required." });
+    }
+
+    const numericRating = parseInt(rating, 10);
+    if (isNaN(numericRating) || numericRating < 1 || numericRating > 5) {
+      return res.status(400).json({ error: "Rating must be an integer between 1 and 5." });
+    }
+
+    const product = await Product.findByPk(id);
+    if (!product) {
+      return res.status(404).json({ error: "Product not found." });
+    }
+
+    const newReview = await Review.create({
+      productId: id,
+      customerName: customer_name.trim(),
+      rating: numericRating,
+      comment: comment.trim()
+    });
+
+    // Recalculate average rating and count for product
+    const allReviews = await Review.findAll({ where: { productId: id } });
+    const count = allReviews.length;
+    const totalRating = allReviews.reduce((sum, r) => sum + r.rating, 0);
+    const avgRating = count > 0 ? parseFloat((totalRating / count).toFixed(1)) : 4.5;
+
+    product.rating = avgRating;
+    product.reviewsCount = count;
+    await product.save();
+
+    res.status(201).json({ review: newReview, updatedRating: avgRating, updatedReviewsCount: count });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/reviews/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const review = await Review.findByPk(id);
+    if (!review) {
+      return res.status(404).json({ error: "Review not found." });
+    }
+    const productId = review.productId;
+    await review.destroy();
+
+    // Recalculate product rating
+    const allReviews = await Review.findAll({ where: { productId } });
+    const count = allReviews.length;
+    const totalRating = allReviews.reduce((sum, r) => sum + r.rating, 0);
+    const avgRating = count > 0 ? parseFloat((totalRating / count).toFixed(1)) : 4.5;
+
+    const product = await Product.findByPk(productId);
+    if (product) {
+      product.rating = avgRating;
+      product.reviewsCount = count;
+      await product.save();
+    }
+
+    res.status(200).json({ message: "Review deleted successfully.", updatedRating: avgRating, updatedReviewsCount: count });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

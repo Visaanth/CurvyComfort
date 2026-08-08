@@ -124,14 +124,25 @@ export default function App() {
   const [adminPassword, setAdminPassword] = useState('');
   const [adminLoginError, setAdminLoginError] = useState('');
 
-  // Product editor form states
+  // Product editor form states (supports 1 to 4 images per product)
   const [editProductId, setEditProductId] = useState('');
   const [prodName, setProdName] = useState('');
   const [prodPrice, setProdPrice] = useState('');
   const [prodCategory, setProdCategory] = useState('ethnic');
   const [prodBadge, setProdBadge] = useState('');
-  const [prodImageBase64, setProdImageBase64] = useState('');
-  const [prodImagePreview, setProdImagePreview] = useState('');
+  const [prodImages, setProdImages] = useState(['']); // Array of 1-4 images
+
+  // Product Detail Modal & Gallery states
+  const [activeDetailProduct, setActiveDetailProduct] = useState(null);
+  const [detailImgIndex, setDetailImgIndex] = useState(0);
+  const [touchStartX, setTouchStartX] = useState(null);
+
+  // Customer Reviews states
+  const [productReviews, setProductReviews] = useState([]);
+  const [reviewName, setReviewName] = useState('');
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   // Branding manager form states
   const [brandLogoBase64, setBrandLogoBase64] = useState('');
@@ -333,7 +344,18 @@ export default function App() {
     saveWishlist(newWishlist);
   };
 
-  const viewProductDetails = (productId) => {
+  const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || '916385190055';
+
+  const triggerDirectWhatsAppOrder = (product, extraNote = '') => {
+    const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://curvycomfort.vercel.app';
+    const text = `Hello Curvy Comfort! I want to order from your website:\n\n📌 *Product:* ${product.name}\n💰 *Price:* ₹${product.price.toLocaleString('en-IN')}\n🏷️ *Category:* ${(product.category || '').toUpperCase()}\n🔗 *Link:* ${currentUrl}\n${extraNote ? `\n💬 *Note:* ${extraNote}\n` : ''}\nPlease confirm size availability and payment options. Thank you!`;
+
+    const waUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+    trackAnalyticsEvent('begin_checkout', { value: product.price, currency: 'INR', items: [{ id: product.id, name: product.name, price: product.price }] });
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const viewProductDetails = async (productId) => {
     const product = products.find(p => p.id === productId);
     if (!product) return;
 
@@ -341,12 +363,23 @@ export default function App() {
     const newRecent = [product, ...recentlyViewed.filter(item => item.id !== productId)].slice(0, 4);
     saveRecent(newRecent);
 
-    // Set sticky bar details
+    // Set active product for detail modal view & reset gallery index
+    setActiveDetailProduct(product);
+    setDetailImgIndex(0);
     setStickyBarProduct(product);
-
-    // Scroll smoothly to shop view where details/badge would highlight or simply trigger top shop section
-    document.getElementById('shop')?.scrollIntoView({ behavior: 'smooth' });
+    setProductReviews([]);
     trackAnalyticsEvent('view_item', { item_id: product.id, item_name: product.name, price: product.price });
+
+    // Fetch product customer reviews
+    try {
+      const res = await fetch(`${API_BASE}/api/products/${productId}/reviews`);
+      if (res.ok) {
+        const data = await res.json();
+        setProductReviews(data);
+      }
+    } catch (err) {
+      console.error('Failed to load product reviews:', err);
+    }
   };
 
   const handleCheckout = () => {
@@ -358,21 +391,18 @@ export default function App() {
     cart.forEach((item, index) => {
       const itemTotal = item.price * item.quantity;
       subtotal += itemTotal;
-      itemsMessage += `${index + 1}. ${item.name} (${item.category.toUpperCase()}) - Qty: ${item.quantity} - Price: ₹${item.price.toLocaleString('en-IN')} (Total: ₹${itemTotal.toLocaleString('en-IN')})\n`;
+      itemsMessage += `${index + 1}. ${item.name} (${(item.category || '').toUpperCase()}) - Qty: ${item.quantity} - ₹${itemTotal.toLocaleString('en-IN')}\n`;
     });
 
-    const whatsappNumber = '916385190055';
-    const welcomeText = `Hello Curvy Comfort! I would like to place an order from your premium fashion store.\n\n`;
-    const orderDetails = `*ORDER DETAILS:*\n${itemsMessage}\n`;
-    const summaryText = `*SUBTOTAL:* ₹${subtotal.toLocaleString('en-IN')}.00\n`;
-    const footerText = `Please confirm product availability, sizes, and shipping address details to process payment. Thank you!`;
-
-    const fullMessage = encodeURIComponent(welcomeText + orderDetails + summaryText + footerText);
-    const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${fullMessage}`;
+    const welcomeText = `Hello Curvy Comfort! I would like to place an order:\n\n*ORDER DETAILS:*\n${itemsMessage}\n*SUBTOTAL:* ₹${subtotal.toLocaleString('en-IN')}.00\n\nPlease confirm availability and payment details. Thank you!`;
+    const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(welcomeText)}`;
 
     trackAnalyticsEvent('begin_checkout', { value: subtotal, currency: 'INR', items: cart });
 
-    // Log the order to backend Node.js database
+    // SYNCHRONOUS launch to prevent browser pop-up blocker
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+
+    // Asynchronously log the order to backend server
     fetch(`${API_BASE}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -386,14 +416,7 @@ export default function App() {
         })),
         total_price: subtotal
       })
-    })
-    .then(res => {
-      if (!res.ok) console.warn('Failed to store order log on server.');
-    })
-    .catch(err => console.error('Error logging order:', err))
-    .finally(() => {
-      window.open(whatsappUrl, '_blank');
-    });
+    }).catch(err => console.error('Error logging order:', err));
   };
 
   // --- ADMIN ACTIONS ---
@@ -456,8 +479,8 @@ export default function App() {
     setProdPrice(product.price);
     setProdCategory(product.category);
     setProdBadge(product.badge || '');
-    setProdImageBase64('');
-    setProdImagePreview(product.image);
+    const imgs = product.images && product.images.length > 0 ? product.images : [product.image];
+    setProdImages(imgs);
     setProductEditorOpen(true);
   };
 
@@ -467,15 +490,45 @@ export default function App() {
     setProdPrice('');
     setProdCategory('ethnic');
     setProdBadge('');
-    setProdImageBase64('');
-    setProdImagePreview('');
+    setProdImages(['']);
     setProductEditorOpen(true);
+  };
+
+  const handleProductSlotChange = async (index, file) => {
+    if (!file) return;
+    try {
+      const compressedDataUrl = await validateAndCompressImage(file, 1200, 1200, 0.82);
+      const newImgs = [...prodImages];
+      newImgs[index] = compressedDataUrl;
+      setProdImages(newImgs);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const addImageSlot = () => {
+    if (prodImages.length >= 4) {
+      alert('Maximum 4 images allowed per product.');
+      return;
+    }
+    setProdImages([...prodImages, '']);
+  };
+
+  const removeImageSlot = (index) => {
+    const validImages = prodImages.filter(Boolean);
+    if (validImages.length <= 1 && prodImages[index]) {
+      alert('Minimum 1 image is required per product.');
+      return;
+    }
+    const newImgs = prodImages.filter((_, i) => i !== index);
+    setProdImages(newImgs.length > 0 ? newImgs : ['']);
   };
 
   const handleProductSubmit = async (e) => {
     e.preventDefault();
-    if (!prodImageBase64 && !editProductId) {
-      alert('Please select and upload a product clothing photo.');
+    const validImages = prodImages.filter(img => typeof img === 'string' && img.trim() !== '');
+    if (validImages.length < 1 || validImages.length > 4) {
+      alert('Please upload between 1 and 4 product images (minimum 1, maximum 4).');
       return;
     }
 
@@ -484,11 +537,9 @@ export default function App() {
       price: parseFloat(prodPrice),
       category: prodCategory,
       badge: prodBadge,
+      images: validImages,
+      image: validImages[0]
     };
-
-    if (prodImageBase64) {
-      payload.image = prodImageBase64;
-    }
 
     try {
       if (editProductId) {
@@ -501,6 +552,9 @@ export default function App() {
         if (res.ok) {
           const updatedProduct = await res.json();
           setProducts(products.map(p => p.id === editProductId ? updatedProduct : p));
+          if (activeDetailProduct && activeDetailProduct.id === editProductId) {
+            setActiveDetailProduct(updatedProduct);
+          }
           alert('Product details updated successfully!');
           setProductEditorOpen(false);
         } else {
@@ -527,6 +581,75 @@ export default function App() {
       }
     } catch (err) {
       alert('Product save request failed.');
+    }
+  };
+
+  const handleReviewSubmit = async (e) => {
+    e.preventDefault();
+    if (!activeDetailProduct || !reviewName.trim() || !reviewComment.trim()) return;
+
+    setSubmittingReview(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/products/${activeDetailProduct.id}/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer_name: reviewName.trim(),
+          rating: reviewRating,
+          comment: reviewComment.trim()
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setProductReviews([data.review, ...productReviews]);
+        
+        // Update product rating & reviewsCount in activeDetailProduct and products state
+        const updatedProd = {
+          ...activeDetailProduct,
+          rating: data.updatedRating,
+          reviewsCount: data.updatedReviewsCount
+        };
+        setActiveDetailProduct(updatedProd);
+        setProducts(products.map(p => p.id === updatedProd.id ? updatedProd : p));
+
+        setReviewName('');
+        setReviewComment('');
+        setReviewRating(5);
+        alert('Thank you! Your customer review has been published.');
+      } else {
+        const data = await res.json();
+        alert(`Failed to submit review: ${data.error}`);
+      }
+    } catch (err) {
+      alert('Review submission request failed.');
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const handleDeleteReview = async (reviewId) => {
+    if (!window.confirm('Are you sure you want to delete this customer review?')) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/reviews/${reviewId}`, { method: 'DELETE' });
+      if (res.ok) {
+        const data = await res.json();
+        setProductReviews(productReviews.filter(r => r.id !== reviewId));
+        if (activeDetailProduct) {
+          const updatedProd = {
+            ...activeDetailProduct,
+            rating: data.updatedRating,
+            reviewsCount: data.updatedReviewsCount
+          };
+          setActiveDetailProduct(updatedProd);
+          setProducts(products.map(p => p.id === updatedProd.id ? updatedProd : p));
+        }
+        alert('Customer review deleted.');
+      } else {
+        alert('Failed to delete review.');
+      }
+    } catch (err) {
+      alert('Review deletion request failed.');
     }
   };
 
@@ -1139,7 +1262,7 @@ export default function App() {
               <a href="https://www.instagram.com/curvy_comfort2026" className="footer-social-btn" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
                 <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>
               </a>
-              <a href="https://wa.me/916385190055" className="footer-social-btn" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Business">
+              <a href={`https://wa.me/${WHATSAPP_NUMBER}`} className="footer-social-btn" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Business">
                 <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946C.06 5.348 5.397.01 12.008.01c3.202.001 6.212 1.246 8.477 3.514 2.266 2.268 3.507 5.28 3.505 8.484-.004 6.657-5.34 11.997-11.953 11.997-2.005-.001-3.973-.502-5.717-1.458L0 24zm6.59-4.846c1.6.95 3.16 1.449 4.828 1.451 5.429 0 9.85-4.42 9.853-9.852.002-2.63-1.023-5.101-2.885-6.965C16.572 1.93 14.1 1.928 12.008 1.928c-5.43 0-9.852 4.42-9.855 9.853-.001 1.773.465 3.503 1.353 5.03l-.995 3.634 3.729-.977zm12.31-7.23c-.1-.15-.25-.23-.5-.35-.25-.12-1.47-.72-1.69-.8-.22-.08-.37-.12-.52.12-.15.25-.6 1-.72 1.15-.12.15-.25.17-.5.05-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.15-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.15.17-.25.25-.43.08-.18.04-.34-.02-.47-.06-.12-.52-1.27-.72-1.75-.19-.48-.39-.41-.52-.42-.13-.01-.28-.01-.43-.01-.15 0-.39.06-.6.27-.21.22-.8.78-.8 1.9s.82 2.2 1.93 2.35c.12.02 2.19 3.35 5.3 4.69.74.32 1.31.5 1.76.64.75.24 1.43.2 1.96.12.6-.09 1.69-.69 1.93-1.35.24-.67.24-1.24.17-1.35z"/></svg>
               </a>
               <a href="https://chat.whatsapp.com/KIzgCae5jP07ljrVUdpPnb" className="footer-social-btn" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Community">
@@ -1163,8 +1286,8 @@ export default function App() {
             <h4 className="footer-title">Customer Support</h4>
             <ul className="footer-links">
               <li><a href="#about-brand">About Our Boutique</a></li>
-              <li><a href="https://wa.me/916385190055?text=Hello%20Curvy%20Comfort%2C%20I%20would%20like%20to%20know%20about%20shipping%20rates." target="_blank" rel="noopener noreferrer">Shipping Policy</a></li>
-              <li><a href="https://wa.me/916385190055?text=Hello%20Curvy%20Comfort%2C%20I%20would%20like%20to%20know%20about%20returns." target="_blank" rel="noopener noreferrer">Returns & Exchanges</a></li>
+              <li><a href={`https://wa.me/${WHATSAPP_NUMBER}?text=Hello%20Curvy%20Comfort%2C%20I%20would%20like%20to%20know%20about%20shipping%20rates.`} target="_blank" rel="noopener noreferrer">Shipping Policy</a></li>
+              <li><a href={`https://wa.me/${WHATSAPP_NUMBER}?text=Hello%20Curvy%20Comfort%2C%20I%20would%20like%20to%20know%20about%20returns.`} target="_blank" rel="noopener noreferrer">Returns & Exchanges</a></li>
               <li><a href="https://chat.whatsapp.com/KIzgCae5jP07ljrVUdpPnb" target="_blank" rel="noopener noreferrer">WhatsApp Community</a></li>
               <li>
                 {isAdminActive ? (
@@ -1186,7 +1309,7 @@ export default function App() {
               <div className="footer-contact-icon">📱</div>
               <div>
                 <strong>WhatsApp Business</strong><br />
-                <a href="https://wa.me/916385190055" target="_blank" rel="noopener noreferrer">+91 63851 90055</a>
+                <a href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noopener noreferrer">+{WHATSAPP_NUMBER}</a>
               </div>
             </div>
             <div className="footer-contact-item">
@@ -1372,11 +1495,7 @@ export default function App() {
             <div className="sticky-bar-actions">
               <button
                 className="btn btn-primary"
-                onClick={() => {
-                  const whatsappUrl = `https://wa.me/916385190055?text=${encodeURIComponent(`Hello Curvy Comfort! I want to order "${stickyBarProduct.name}" (₹${stickyBarProduct.price.toLocaleString('en-IN')}) shown on your website. Please check size availability.`)}`;
-                  trackAnalyticsEvent('begin_checkout', { value: stickyBarProduct.price, currency: 'INR', items: [{ ...stickyBarProduct, quantity: 1 }] });
-                  window.open(whatsappUrl, '_blank');
-                }}
+                onClick={() => triggerDirectWhatsAppOrder(stickyBarProduct)}
                 style={{ padding: '0.6rem 1.5rem', fontSize: '0.85rem' }}
               >
                 Instant WhatsApp Buy
@@ -1427,7 +1546,7 @@ export default function App() {
       {/* --- MODAL: ADMIN PRODUCT EDITOR --- */}
       {productEditorOpen && (
         <div className="modal-backdrop open" id="admin-product-modal-backdrop" onClick={() => setProductEditorOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '650px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
             <button className="modal-close-btn" onClick={() => setProductEditorOpen(false)}>&times;</button>
             <div className="modal-body" style={{ padding: '2.5rem 2rem' }}>
               <span className="modal-tag">{editProductId ? 'Updating Catalog Item' : 'Product Catalog Creation'}</span>
@@ -1480,26 +1599,307 @@ export default function App() {
                   onChange={e => setProdBadge(e.target.value)}
                 />
 
-                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '10px 0 5px' }}>Product Image File {editProductId ? '(Optional to replace)' : '*'}</label>
-                <input
-                  type="file"
-                  className="modal-input"
-                  style={{ textAlign: 'left', paddingTop: '10px' }}
-                  accept="image/png, image/jpeg, image/jpg, .png, .jpg, .jpeg"
-                  onChange={handleProductImageFileChange}
-                  required={!editProductId}
-                />
-                
-                {prodImagePreview && (
-                  <div id="image-preview-container" style={{ margin: '10px 0', textAlign: 'center' }}>
-                    <img src={prodImagePreview} alt="Preview" style={{ maxHeight: '120px', borderRadius: '8px', border: '1px solid var(--color-gold)' }} />
-                  </div>
+                {/* MULTI-IMAGE UPLOAD SLOTS (1 TO 4 IMAGES PER PRODUCT) */}
+                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '15px 0 5px' }}>
+                  Product Images (1 to 4 Images required) *
+                </label>
+                <p style={{ fontSize: '0.78rem', color: '#666', marginBottom: '10px' }}>
+                  Upload high quality photos of your boutique outfit. Slot 1 is the primary cover image.
+                </p>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '12px', marginBottom: '15px' }}>
+                  {prodImages.map((img, idx) => (
+                    <div key={idx} style={{ border: '1px solid rgba(212, 175, 55, 0.4)', borderRadius: '8px', padding: '8px', backgroundColor: '#faf9f6', textAlign: 'center', position: 'relative' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', marginBottom: '6px' }}>
+                        {idx === 0 ? 'Image 1 (Cover)' : `Image ${idx + 1}`}
+                      </span>
+                      {img ? (
+                        <div style={{ position: 'relative', marginBottom: '6px' }}>
+                          <img src={img} alt={`Slot ${idx + 1}`} style={{ width: '100%', height: '85px', objectFit: 'cover', borderRadius: '6px' }} />
+                          {prodImages.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeImageSlot(idx)}
+                              style={{ position: 'absolute', top: '-6px', right: '-6px', background: '#e11d48', color: '#fff', border: 'none', borderRadius: '50%', width: '22px', height: '22px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                              title="Remove image slot"
+                            >
+                              &times;
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div style={{ height: '85px', background: '#f3f4f6', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '6px', color: '#9ca3af', fontSize: '0.75rem' }}>
+                          Empty Slot
+                        </div>
+                      )}
+                      <input
+                        type="file"
+                        id={`product-img-slot-${idx}`}
+                        accept="image/png, image/jpeg, image/jpg, image/webp"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          if (e.target.files[0]) handleProductSlotChange(idx, e.target.files[0]);
+                        }}
+                      />
+                      <label
+                        htmlFor={`product-img-slot-${idx}`}
+                        style={{ display: 'inline-block', padding: '4px 10px', fontSize: '0.75rem', background: 'var(--color-maroon)', color: '#fff', borderRadius: '15px', cursor: 'pointer', width: '100%', boxSizing: 'border-box' }}
+                      >
+                        {img ? 'Change' : 'Upload'}
+                      </label>
+                    </div>
+                  ))}
+                </div>
+
+                {prodImages.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={addImageSlot}
+                    className="btn btn-secondary"
+                    style={{ fontSize: '0.8rem', padding: '6px 14px', borderRadius: '20px', marginBottom: '15px' }}
+                  >
+                    + Add Another Image Slot ({prodImages.length}/4)
+                  </button>
                 )}
 
                 <button type="submit" className="btn btn-primary modal-submit" style={{ marginTop: '1.5rem' }}>
                   {editProductId ? 'Update Product Details' : 'Save and Publish Product'}
                 </button>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL: PRODUCT DETAILS, MULTI-IMAGE GALLERY & CUSTOMER REVIEWS --- */}
+      {activeDetailProduct && (
+        <div className="modal-backdrop open" id="product-detail-modal-backdrop" onClick={() => setActiveDetailProduct(null)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '780px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
+            <button className="modal-close-btn" onClick={() => setActiveDetailProduct(null)}>&times;</button>
+            <div className="modal-body" style={{ padding: '1.8rem 1.5rem', textAlign: 'left' }}>
+              
+              {/* Product Header / Title */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px', marginBottom: '1.2rem' }}>
+                <div>
+                  <span className="modal-tag" style={{ textTransform: 'uppercase' }}>{activeDetailProduct.category} Collection</span>
+                  <h3 className="modal-title" style={{ textAlign: 'left', marginBottom: '4px', fontSize: '1.75rem' }}>{activeDetailProduct.name}</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem' }}>
+                    <span style={{ color: '#f59e0b', fontWeight: 700 }}>{renderStars(activeDetailProduct.rating)}</span>
+                    <span style={{ fontWeight: 700, color: 'var(--color-maroon)' }}>{activeDetailProduct.rating}</span>
+                    <span style={{ color: '#6b7280' }}>({activeDetailProduct.reviewsCount} customer {activeDetailProduct.reviewsCount === 1 ? 'review' : 'reviews'})</span>
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--color-maroon)' }}>
+                    ₹{activeDetailProduct.price.toLocaleString('en-IN')}
+                  </div>
+                  {activeDetailProduct.originalPrice && (
+                    <del style={{ fontSize: '0.95rem', color: '#9ca3af' }}>₹{activeDetailProduct.originalPrice.toLocaleString('en-IN')}</del>
+                  )}
+                </div>
+              </div>
+
+              {/* 1-4 MULTI-IMAGE GALLERY / CAROUSEL */}
+              {(() => {
+                const galleryImages = activeDetailProduct.images && activeDetailProduct.images.length > 0
+                  ? activeDetailProduct.images
+                  : [activeDetailProduct.image];
+                const currentImg = galleryImages[detailImgIndex] || galleryImages[0];
+
+                return (
+                  <div className="product-gallery-container" style={{ marginBottom: '1.5rem', borderRadius: '12px', overflow: 'hidden', background: '#faf9f6', border: '1px solid rgba(212, 175, 55, 0.3)', padding: '12px' }}>
+                    {/* Main Image Slider with Mobile Touch Swipe */}
+                    <div
+                      style={{ position: 'relative', width: '100%', height: '340px', background: '#fff', borderRadius: '8px', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                      onTouchStart={e => setTouchStartX(e.touches[0].clientX)}
+                      onTouchEnd={e => {
+                        if (touchStartX !== null) {
+                          const deltaX = e.changedTouches[0].clientX - touchStartX;
+                          if (deltaX > 40 && detailImgIndex > 0) setDetailImgIndex(detailImgIndex - 1);
+                          else if (deltaX < -40 && detailImgIndex < galleryImages.length - 1) setDetailImgIndex(detailImgIndex + 1);
+                          setTouchStartX(null);
+                        }
+                      }}
+                    >
+                      <img
+                        src={currentImg}
+                        alt={`${activeDetailProduct.name} View ${detailImgIndex + 1}`}
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                      />
+
+                      {/* Navigation Arrows */}
+                      {galleryImages.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setDetailImgIndex((detailImgIndex - 1 + galleryImages.length) % galleryImages.length)}
+                            style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', background: 'rgba(0,0,0,0.5)', color: '#fff', border: 'none', borderRadius: '50%', width: '36px', height: '36px', fontSize: '18px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            aria-label="Previous Image"
+                          >
+                            &#10094;
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDetailImgIndex((detailImgIndex + 1) % galleryImages.length)}
+                            style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'rgba(0,0,0,0.5)', color: '#fff', border: 'none', borderRadius: '50%', width: '36px', height: '36px', fontSize: '18px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            aria-label="Next Image"
+                          >
+                            &#10095;
+                          </button>
+                          <span style={{ position: 'absolute', bottom: '10px', right: '12px', background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem' }}>
+                            {detailImgIndex + 1} / {galleryImages.length}
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Thumbnail Selector Row */}
+                    {galleryImages.length > 1 && (
+                      <div style={{ display: 'flex', gap: '10px', marginTop: '12px', justifyContent: 'center' }}>
+                        {galleryImages.map((imgUrl, idx) => (
+                          <img
+                            key={idx}
+                            src={imgUrl}
+                            alt={`Thumbnail ${idx + 1}`}
+                            onClick={() => setDetailImgIndex(idx)}
+                            style={{
+                              width: '60px',
+                              height: '60px',
+                              objectFit: 'cover',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              border: idx === detailImgIndex ? '2px solid var(--color-gold)' : '2px solid transparent',
+                              opacity: idx === detailImgIndex ? 1 : 0.6,
+                              transition: 'all 0.2s ease'
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* ACTION BUTTONS */}
+              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '2rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => triggerDirectWhatsAppOrder(activeDetailProduct)}
+                  style={{ flex: '1 1 200px', borderRadius: '30px', padding: '0.85rem 1.2rem', backgroundColor: '#25D366', borderColor: '#25D366', color: '#fff', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                >
+                  <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M12.012 2c-5.506 0-9.989 4.478-9.99 9.984 0 1.764.459 3.488 1.333 5.006L2 22l5.127-1.339a9.92 9.92 0 0 0 4.885 1.28h.004c5.507 0 9.99-4.478 9.99-9.985 0-2.667-1.038-5.174-2.925-7.06A9.923 9.923 0 0 0 12.012 2z"/></svg>
+                  Order via WhatsApp
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => addToCart(activeDetailProduct.id)}
+                  style={{ flex: '1 1 150px', borderRadius: '30px', padding: '0.85rem 1.2rem', borderColor: 'var(--color-maroon)', color: 'var(--color-maroon)' }}
+                >
+                  Add to Cart
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => toggleWishlist(activeDetailProduct.id)}
+                  style={{ borderRadius: '30px', padding: '0.85rem 1.2rem' }}
+                >
+                  {wishlist.some(w => w.id === activeDetailProduct.id) ? '❤️ Saved' : '🤍 Wishlist'}
+                </button>
+              </div>
+
+              {/* CUSTOMER REVIEWS SECTION */}
+              <div style={{ borderTop: '1px solid rgba(212, 175, 55, 0.3)', paddingTop: '1.5rem' }}>
+                <h4 style={{ fontSize: '1.25rem', color: 'var(--color-maroon)', marginBottom: '1rem', fontWeight: 700 }}>
+                  Customer Reviews & Ratings
+                </h4>
+
+                {/* Submit New Review Form */}
+                <form onSubmit={handleReviewSubmit} style={{ background: '#faf9f6', padding: '1.2rem', borderRadius: '8px', border: '1px solid rgba(212, 175, 55, 0.2)', marginBottom: '1.5rem' }}>
+                  <h5 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.8rem', color: '#1f2937' }}>Write a Customer Review</h5>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
+                    <div>
+                      <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#374151', display: 'block', marginBottom: '4px' }}>Your Name *</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Priya Sharma"
+                        className="modal-input"
+                        style={{ textAlign: 'left', margin: 0, padding: '0.5rem 0.8rem', fontSize: '0.85rem' }}
+                        value={reviewName}
+                        onChange={e => setReviewName(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#374151', display: 'block', marginBottom: '4px' }}>Star Rating *</label>
+                      <select
+                        value={reviewRating}
+                        onChange={e => setReviewRating(parseInt(e.target.value, 10))}
+                        className="modal-input"
+                        style={{ textAlign: 'left', margin: 0, padding: '0.5rem 0.8rem', fontSize: '0.85rem', width: '100%', backgroundColor: '#fff' }}
+                      >
+                        <option value="5">★★★★★ (5 - Excellent)</option>
+                        <option value="4">★★★★☆ (4 - Very Good)</option>
+                        <option value="3">★★★☆☆ (3 - Average)</option>
+                        <option value="2">★★☆☆☆ (2 - Poor)</option>
+                        <option value="1">★☆☆☆☆ (1 - Terrible)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div style={{ marginBottom: '10px' }}>
+                    <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#374151', display: 'block', marginBottom: '4px' }}>Your Review *</label>
+                    <textarea
+                      placeholder="Describe your fit, fabric quality, and overall experience..."
+                      className="modal-input"
+                      rows="3"
+                      style={{ textAlign: 'left', margin: 0, padding: '0.5rem 0.8rem', fontSize: '0.85rem', width: '100%', borderRadius: '12px', resize: 'vertical' }}
+                      value={reviewComment}
+                      onChange={e => setReviewComment(e.target.value)}
+                      required
+                    ></textarea>
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={submittingReview}
+                    style={{ padding: '0.6rem 1.2rem', fontSize: '0.82rem', borderRadius: '20px' }}
+                  >
+                    {submittingReview ? 'Publishing...' : 'Submit Review'}
+                  </button>
+                </form>
+
+                {/* Review List */}
+                <div className="reviews-list">
+                  {productReviews.length === 0 ? (
+                    <p style={{ fontStyle: 'italic', color: '#6b7280', fontSize: '0.88rem' }}>No customer reviews yet. Be the first to share your thoughts!</p>
+                  ) : (
+                    productReviews.map(r => (
+                      <div key={r.id} style={{ borderBottom: '1px solid #f3f4f6', paddingBottom: '10px', marginBottom: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <strong style={{ fontSize: '0.9rem', color: '#1f2937' }}>{r.customerName}</strong>
+                            <span style={{ color: '#f59e0b', fontSize: '0.85rem' }}>{renderStars(r.rating)}</span>
+                            <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{r.createdAt ? new Date(r.createdAt).toLocaleDateString() : ''}</span>
+                          </div>
+                          <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#4b5563', lineHeight: '1.4' }}>{r.comment}</p>
+                        </div>
+                        {isAdminActive && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteReview(r.id)}
+                            style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '0.8rem' }}
+                            title="Delete review (Admin)"
+                          >
+                            🗑️
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
             </div>
           </div>
         </div>
@@ -1564,7 +1964,7 @@ export default function App() {
       {/* --- WHATSAPP FLOATING CHAT WIDGET --- */}
       <div className="whatsapp-widget" id="whatsapp-widget">
         <div className="whatsapp-tooltip">Chat & Order on WhatsApp!</div>
-        <a href="https://wa.me/916385190055?text=Hello%20Curvy%20Comfort%21%20I%20am%20browsing%20your%20boutique%20website%20and%20need%20some%20help." target="_blank" rel="noopener noreferrer" className="whatsapp-bubble" aria-label="Order on WhatsApp">
+        <a href={`https://wa.me/${WHATSAPP_NUMBER}?text=Hello%20Curvy%20Comfort%21%20I%20am%20browsing%20your%20boutique%20website%20and%20need%20some%20help.`} target="_blank" rel="noopener noreferrer" className="whatsapp-bubble" aria-label="Order on WhatsApp">
           <svg width="32" height="32" fill="currentColor" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946C.06 5.348 5.397.01 12.008.01c3.202.001 6.212 1.246 8.477 3.514 2.266 2.268 3.507 5.28 3.505 8.484-.004 6.657-5.34 11.997-11.953 11.997-2.005-.001-3.973-.502-5.717-1.458L0 24zm6.59-4.846c1.6.95 3.16 1.449 4.828 1.451 5.429 0 9.85-4.42 9.853-9.852.002-2.63-1.023-5.101-2.885-6.965C16.572 1.93 14.1 1.928 12.008 1.928c-5.43 0-9.852 4.42-9.855 9.853-.001 1.773.465 3.503 1.353 5.03l-.995 3.634 3.729-.977zm12.31-7.23c-.1-.15-.25-.23-.5-.35-.25-.12-1.47-.72-1.69-.8-.22-.08-.37-.12-.52.12-.15.25-.6 1-.72 1.15-.12.15-.25.17-.5.05-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.15-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.15.17-.25.25-.43.08-.18.04-.34-.02-.47-.06-.12-.52-1.27-.72-1.75-.19-.48-.39-.41-.52-.42-.13-.01-.28-.01-.43-.01-.15 0-.39.06-.6.27-.21.22-.8.78-.8 1.9s.82 2.2 1.93 2.35c.12.02 2.19 3.35 5.3 4.69.74.32 1.31.5 1.76.64.75.24 1.43.2 1.96.12.6-.09 1.69-.69 1.93-1.35.24-.67.24-1.24.17-1.35z"/></svg>
         </a>
       </div>
