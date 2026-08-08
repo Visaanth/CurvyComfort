@@ -1548,9 +1548,9 @@ export default function App() {
       {/* --- MODAL: ADMIN PRODUCT EDITOR --- */}
       {productEditorOpen && (
         <div className="modal-backdrop open" id="admin-product-modal-backdrop" onClick={() => setProductEditorOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '650px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '650px' }}>
             <button className="modal-close-btn" onClick={() => setProductEditorOpen(false)}>&times;</button>
-            <div className="modal-body" style={{ padding: '2.5rem 2rem' }}>
+            <div className="modal-body" style={{ padding: '2.2rem 1.8rem 1.5rem' }}>
               <span className="modal-tag">{editProductId ? 'Updating Catalog Item' : 'Product Catalog Creation'}</span>
               <h3 className="modal-title">{editProductId ? 'Edit Boutique Product' : 'Add New Product'}</h3>
               <form className="modal-form" onSubmit={handleProductSubmit} style={{ textAlign: 'left' }}>
@@ -1676,9 +1676,9 @@ export default function App() {
       {/* --- MODAL: PRODUCT DETAILS, MULTI-IMAGE GALLERY & CUSTOMER REVIEWS --- */}
       {activeDetailProduct && (
         <div className="modal-backdrop open" id="product-detail-modal-backdrop" onClick={() => setActiveDetailProduct(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '780px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '780px' }}>
             <button className="modal-close-btn" onClick={() => setActiveDetailProduct(null)}>&times;</button>
-            <div className="modal-body" style={{ padding: '1.8rem 1.5rem', textAlign: 'left' }}>
+            <div className="modal-body" style={{ padding: '2.2rem 1.8rem 1.5rem', textAlign: 'left' }}>
               
               {/* Product Header / Title */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px', marginBottom: '1.2rem' }}>

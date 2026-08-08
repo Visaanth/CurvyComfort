@@ -1886,6 +1886,8 @@ footer {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 1.25rem 1rem;
+  box-sizing: border-box;
 }
 
 .modal-backdrop.open {
@@ -1895,15 +1897,19 @@ footer {
 
 .modal-content {
   background-color: var(--color-beige-light);
-  width: 90%;
+  width: 100%;
   max-width: 580px;
+  max-height: 88vh;
   border-radius: var(--border-radius-lg);
   border: 2px solid var(--color-gold);
   box-shadow: var(--shadow-lg);
-  overflow: hidden;
   position: relative;
   transform: scale(0.9);
   transition: transform var(--transition-medium);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin: auto;
 }
 
 .modal-backdrop.open .modal-content {
@@ -1912,20 +1918,20 @@ footer {
 
 .modal-close-btn {
   position: absolute;
-  top: 15px;
-  right: 15px;
+  top: 12px;
+  right: 12px;
   background-color: var(--color-white);
-  border: none;
-  width: 32px;
-  height: 32px;
+  border: 1px solid var(--color-gold);
+  width: 34px;
+  height: 34px;
   border-radius: var(--border-radius-circle);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--color-maroon);
-  font-size: 1.1rem;
-  z-index: 10;
+  font-size: 1.2rem;
+  z-index: 50;
   box-shadow: var(--shadow-sm);
   transition: var(--transition-fast);
 }
@@ -1941,8 +1947,12 @@ footer {
 }
 
 .modal-body {
-  padding: 3.5rem 3rem;
+  padding: 2.2rem 1.8rem 1.8rem;
   text-align: center;
+  overflow-y: auto;
+  flex: 1;
+  max-height: 100%;
+  box-sizing: border-box;
 }
 
 .modal-tag {
