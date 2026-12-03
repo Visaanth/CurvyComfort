@@ -18,6 +18,13 @@ const getProductSizes = (product) => {
   return ['XL', '2XL', '3XL', '4XL'];
 };
 
+const parseSizesText = (text) => {
+  return String(text || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+};
+
 const API_BASE = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000' : '');
 
 export default function App() {
@@ -72,7 +79,7 @@ export default function App() {
   const [prodBadge, setProdBadge] = useState('');
   const [prodImages, setProdImages] = useState(['']); // Array of 1-4 images
   const [prodStockQuantity, setProdStockQuantity] = useState('10');
-  const [prodSizes, setProdSizes] = useState(['XL', '2XL', '3XL', '4XL']);
+  const [prodSizesText, setProdSizesText] = useState('XL, 2XL, 3XL, 4XL');
   const [prodIsAvailable, setProdIsAvailable] = useState(true);
 
   // Product Detail Modal & Gallery states
@@ -585,7 +592,7 @@ export default function App() {
     const imgs = product.images && product.images.length > 0 ? product.images : [product.image];
     setProdImages(imgs);
     setProdStockQuantity(String(product.stockQuantity !== undefined && product.stockQuantity !== null ? product.stockQuantity : 10));
-    setProdSizes(getProductSizes(product));
+    setProdSizesText(getProductSizes(product).join(', '));
     setProdIsAvailable(product.isAvailable !== false);
     setProductEditorOpen(true);
   };
@@ -598,15 +605,17 @@ export default function App() {
     setProdBadge('');
     setProdImages(['']);
     setProdStockQuantity('10');
-    setProdSizes(['XL', '2XL', '3XL', '4XL']);
+    setProdSizesText('XL, 2XL, 3XL, 4XL');
     setProdIsAvailable(true);
     setProductEditorOpen(true);
   };
 
   const toggleEditorSize = (size) => {
-    setProdSizes(prev => (
-      prev.includes(size) ? prev.filter(s => s !== size) : [...prev, size]
-    ));
+    const current = parseSizesText(prodSizesText);
+    const next = current.includes(size)
+      ? current.filter(s => s !== size)
+      : [...current, size];
+    setProdSizesText(next.join(', '));
   };
 
   const syncInventoryDraftsFromProducts = (productList = products) => {
@@ -615,6 +624,7 @@ export default function App() {
       nextDrafts[p.id] = {
         stockQuantity: p.stockQuantity !== undefined && p.stockQuantity !== null ? p.stockQuantity : 10,
         sizes: getProductSizes(p),
+        sizesText: getProductSizes(p).join(', '),
         isAvailable: p.isAvailable !== false,
         saving: false,
         saved: false
@@ -659,6 +669,7 @@ export default function App() {
           [productId]: {
             stockQuantity: updatedProduct.stockQuantity,
             sizes: getProductSizes(updatedProduct),
+            sizesText: getProductSizes(updatedProduct).join(', '),
             isAvailable: updatedProduct.isAvailable !== false,
             saving: false,
             saved: true
@@ -778,6 +789,12 @@ export default function App() {
       return;
     }
 
+    const parsedSizes = parseSizesText(prodSizesText);
+    if (parsedSizes.length === 0) {
+      alert('Please enter at least one product size (e.g. XL, 2XL, 3XL).');
+      return;
+    }
+
     const payload = {
       name: prodName,
       price: parseFloat(prodPrice),
@@ -786,7 +803,7 @@ export default function App() {
       images: validImages,
       image: validImages[0],
       stockQuantity: parsedQty,
-      sizes: prodSizes.length > 0 ? prodSizes : ['XL', '2XL', '3XL', '4XL'],
+      sizes: parsedSizes,
       isAvailable: prodIsAvailable
     };
 
@@ -2301,15 +2318,24 @@ export default function App() {
                   </div>
                 </div>
 
-                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '14px 0 6px' }}>
-                  Available Sizes (Click to select/deselect)
+                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '14px 0 5px' }}>
+                  Product Sizes (Comma-separated or click chips below) *
                 </label>
+                <input
+                  type="text"
+                  className="modal-input"
+                  style={{ textAlign: 'left', marginBottom: '8px' }}
+                  placeholder="e.g. XL, 2XL, 3XL, 4XL or 38, 40, 42, 44"
+                  value={prodSizesText}
+                  onChange={e => setProdSizesText(e.target.value)}
+                  required
+                />
                 <div className="admin-size-selector">
                   {ALL_SIZE_OPTIONS.map(size => (
                     <button
                       key={size}
                       type="button"
-                      className={`admin-size-chip ${prodSizes.includes(size) ? 'selected' : ''}`}
+                      className={`admin-size-chip ${parseSizesText(prodSizesText).includes(size) ? 'selected' : ''}`}
                       onClick={() => toggleEditorSize(size)}
                     >
                       {size}
@@ -3060,7 +3086,26 @@ export default function App() {
                                   </div>
 
                                   <div className="admin-inventory-field sizes-field">
-                                    <label>Sizes</label>
+                                    <label>Sizes (Enter comma-separated or click chips)</label>
+                                    <input
+                                      type="text"
+                                      className="admin-inventory-qty-input"
+                                      style={{ marginBottom: '6px' }}
+                                      placeholder="e.g. XL, 2XL, 3XL, 4XL"
+                                      value={draft.sizesText !== undefined ? draft.sizesText : (Array.isArray(draft.sizes) ? draft.sizes.join(', ') : '')}
+                                      onChange={e => {
+                                        const val = e.target.value;
+                                        setInventoryDrafts(prev => ({
+                                          ...prev,
+                                          [p.id]: {
+                                            ...draft,
+                                            sizesText: val,
+                                            sizes: parseSizesText(val),
+                                            saved: false
+                                          }
+                                        }));
+                                      }}
+                                    />
                                     <div className="admin-size-selector compact">
                                       {ALL_SIZE_OPTIONS.map(size => (
                                         <button
@@ -3073,7 +3118,7 @@ export default function App() {
                                               : [...draft.sizes, size];
                                             setInventoryDrafts(prev => ({
                                               ...prev,
-                                              [p.id]: { ...draft, sizes: nextSizes, saved: false }
+                                              [p.id]: { ...draft, sizes: nextSizes, sizesText: nextSizes.join(', '), saved: false }
                                             }));
                                           }}
                                         >
