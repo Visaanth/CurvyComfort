@@ -1,92 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
 
 // Fallback products database in case API is offline
-const DEFAULT_PRODUCTS = [
-  {
-    id: 'p1',
-    name: 'Vibrant Maroon Anarkali Set',
-    price: 3499,
-    originalPrice: 4299,
-    category: 'ethnic',
-    rating: 4.9,
-    reviewsCount: 124,
-    image: '/ethnic_wear.png',
-    badge: 'Best Seller',
-    isNew: false
-  },
-  {
-    id: 'p2',
-    name: 'Floral Cotton Kurta Set',
-    price: 1599,
-    originalPrice: 1999,
-    category: 'casual',
-    rating: 4.7,
-    reviewsCount: 86,
-    image: '/casual_wear.png',
-    badge: '',
-    isNew: true
-  },
-  {
-    id: 'p3',
-    name: 'Royal Red & Gold Lehenga',
-    price: 4599,
-    originalPrice: 5999,
-    category: 'party',
-    rating: 5.0,
-    reviewsCount: 62,
-    image: '/party_wear.png',
-    badge: 'Exclusive',
-    isNew: false
-  },
-  {
-    id: 'p5',
-    name: 'Emerald Green Ready-Made Blouse',
-    price: 1499,
-    originalPrice: 1899,
-    category: 'blouse',
-    rating: 4.9,
-    reviewsCount: 93,
-    image: '/readymade_blouse.png',
-    badge: 'Sale',
-    isNew: true
-  },
-  {
-    id: 'p6',
-    name: 'Cotton Motif Loungewear Co-ord Set',
-    price: 2299,
-    originalPrice: 2799,
-    category: 'loungewear',
-    rating: 4.6,
-    reviewsCount: 78,
-    image: '/loungewear.png',
-    badge: '',
-    isNew: false
-  },
-  {
-    id: 'p7',
-    name: 'Golden Embroidered Kurti',
-    price: 2199,
-    originalPrice: 2599,
-    category: 'ethnic',
-    rating: 4.8,
-    reviewsCount: 110,
-    image: '/ethnic_wear.png',
-    badge: '',
-    isNew: true
-  },
-  {
-    id: 'p8',
-    name: 'Printed Cotton Kurta & Palazzo',
-    price: 1899,
-    originalPrice: 2299,
-    category: 'casual',
-    rating: 4.7,
-    reviewsCount: 57,
-    image: '/casual_wear.png',
-    badge: '',
-    isNew: false
+const DEFAULT_PRODUCTS = [];
+const ALL_SIZE_OPTIONS = ['M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '6XL', 'Free Size'];
+
+const isProductInStock = (product) => {
+  if (!product) return false;
+  if (product.isAvailable === false) return false;
+  if (product.stockQuantity !== undefined && product.stockQuantity !== null && Number(product.stockQuantity) <= 0) {
+    return false;
   }
-];
+  return true;
+};
+
+const getProductSizes = (product) => {
+  if (Array.isArray(product?.sizes) && product.sizes.length > 0) return product.sizes;
+  return ['XL', '2XL', '3XL', '4XL'];
+};
 
 const API_BASE = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000' : '');
 
@@ -112,8 +42,18 @@ export default function App() {
 
   // Modal open states
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
+  const [adminDashboardOpen, setAdminDashboardOpen] = useState(false);
   const [productEditorOpen, setProductEditorOpen] = useState(false);
   const [brandingManagerOpen, setBrandingManagerOpen] = useState(false);
+
+  // Admin Dashboard & Review Notification states
+  const [adminReviews, setAdminReviews] = useState([]);
+  const [unreadReviewCount, setUnreadReviewCount] = useState(0);
+  const [adminReviewFilter, setAdminReviewFilter] = useState('all');
+  const [adminDashboardTab, setAdminDashboardTab] = useState('reviews');
+  const [inventoryDrafts, setInventoryDrafts] = useState({});
+  const [adminNotificationToast, setAdminNotificationToast] = useState(null);
+  const lastNotifiedReviewIdRef = useRef(null);
 
   // Sticky Cart Bar states
   const [stickyBarActive, setStickyBarActive] = useState(false);
@@ -124,17 +64,21 @@ export default function App() {
   const [adminPassword, setAdminPassword] = useState('');
   const [adminLoginError, setAdminLoginError] = useState('');
 
-  // Product editor form states (supports 1 to 4 images per product)
+  // Product editor form states (supports 1 to 4 images per product + inventory)
   const [editProductId, setEditProductId] = useState('');
   const [prodName, setProdName] = useState('');
   const [prodPrice, setProdPrice] = useState('');
   const [prodCategory, setProdCategory] = useState('ethnic');
   const [prodBadge, setProdBadge] = useState('');
   const [prodImages, setProdImages] = useState(['']); // Array of 1-4 images
+  const [prodStockQuantity, setProdStockQuantity] = useState('10');
+  const [prodSizes, setProdSizes] = useState(['XL', '2XL', '3XL', '4XL']);
+  const [prodIsAvailable, setProdIsAvailable] = useState(true);
 
   // Product Detail Modal & Gallery states
   const [activeDetailProduct, setActiveDetailProduct] = useState(null);
   const [detailImgIndex, setDetailImgIndex] = useState(0);
+  const [selectedDetailSize, setSelectedDetailSize] = useState('');
   const [touchStartX, setTouchStartX] = useState(null);
 
   // Customer Reviews states
@@ -142,14 +86,15 @@ export default function App() {
   const [generalReviewModalOpen, setGeneralReviewModalOpen] = useState(false);
   const [selectedReviewProductId, setSelectedReviewProductId] = useState('');
   const [allReviewsList, setAllReviewsList] = useState([
-    { id: 'r1', customerName: 'Priya Sharma', rating: 5, comment: 'Absolutely gorgeous kurta set! The fabric feels so luxurious and the fit is perfection for curvy women.', created_at: '2026-08-01T10:00:00Z' },
-    { id: 'r2', customerName: 'Ananya Reddy', rating: 5, comment: 'Loved the embroidery and super fast WhatsApp ordering experience! Will definitely shop again.', created_at: '2026-08-04T14:30:00Z' },
-    { id: 'r3', customerName: 'Meera Kapoor', rating: 5, comment: 'Finally a boutique that understands real plus-size fashion and luxury design!', created_at: '2026-08-06T11:15:00Z' }
+    { id: 'r1', customerName: 'Priya Sharma', productName: 'General Boutique Experience', rating: 5, comment: 'Absolutely gorgeous kurta set! The fabric feels so luxurious and the fit is perfection for curvy women.', created_at: '2026-08-01T10:00:00Z' },
+    { id: 'r2', customerName: 'Ananya Reddy', productName: 'General Boutique Experience', rating: 5, comment: 'Loved the embroidery and super fast WhatsApp ordering experience! Will definitely shop again.', created_at: '2026-08-04T14:30:00Z' },
+    { id: 'r3', customerName: 'Meera Kapoor', productName: 'General Boutique Experience', rating: 5, comment: 'Finally a boutique that understands real plus-size fashion and luxury design!', created_at: '2026-08-06T11:15:00Z' }
   ]);
   const [reviewName, setReviewName] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewSubmitFeedback, setReviewSubmitFeedback] = useState(null);
 
   // Branding manager form states
   const [brandLogoBase64, setBrandLogoBase64] = useState('');
@@ -188,6 +133,20 @@ export default function App() {
     
     // GA4 / Facebook Pixel / GTM mock tracking logs
     console.log('Marketing Integrations initialized: GA4 (G-MOCK456), Meta Pixel (1234567890), GTM (GTM-MOCK123)');
+
+    // Keep product availability, stock quantity, and sizes synced live from the running server
+    const handleFocusRefresh = () => {
+      fetchProducts();
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    const productsPollId = setInterval(() => {
+      fetchProducts();
+    }, 30000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      clearInterval(productsPollId);
+    };
   }, []);
 
   // Sync Favicon and localStorage when brand logo changes
@@ -288,6 +247,52 @@ export default function App() {
     }
   };
 
+  const fetchAdminReviews = async (notifyOnNew = false) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/reviews`);
+      if (res.ok) {
+        const data = await res.json();
+        const reviews = Array.isArray(data.reviews) ? data.reviews : [];
+        const unread = typeof data.unreadCount === 'number' ? data.unreadCount : 0;
+        setAdminReviews(reviews);
+        setUnreadReviewCount(unread);
+
+        if (notifyOnNew && unread > 0) {
+          const latestUnread = reviews.find(r => !r.isReadByAdmin);
+          if (latestUnread && lastNotifiedReviewIdRef.current !== latestUnread.id) {
+            lastNotifiedReviewIdRef.current = latestUnread.id;
+            setAdminNotificationToast({
+              count: unread,
+              latestReviewer: latestUnread.customerName,
+              latestRating: latestUnread.rating,
+              productName: latestUnread.productName || 'General Boutique Experience'
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch admin reviews:', err);
+    }
+  };
+
+  // Poll for new customer reviews when admin is logged in
+  useEffect(() => {
+    if (!isAdminActive) {
+      setAdminReviews([]);
+      setUnreadReviewCount(0);
+      setAdminNotificationToast(null);
+      lastNotifiedReviewIdRef.current = null;
+      return;
+    }
+
+    fetchAdminReviews(true);
+    const intervalId = setInterval(() => {
+      fetchAdminReviews(true);
+    }, 20000);
+
+    return () => clearInterval(intervalId);
+  }, [isAdminActive]);
+
   // --- ANALYTICS ---
   const trackAnalyticsEvent = (eventName, params) => {
     console.log(`[Marketing Analytics] Triggered Event: ${eventName}`, params);
@@ -308,16 +313,25 @@ export default function App() {
   };
 
   // --- SHOPPING ACTIONS ---
-  const addToCart = (productId) => {
+  const addToCart = (productId, chosenSize = '') => {
     const product = products.find(p => p.id === productId);
     if (!product) return;
+    if (!isProductInStock(product)) {
+      alert('Sorry, this product is currently out of stock or unavailable.');
+      return;
+    }
 
-    const existing = cart.find(item => item.id === productId);
+    const sizeToUse = chosenSize || getProductSizes(product)[0] || '';
+    const existing = cart.find(item => item.id === productId && (item.selectedSize || '') === sizeToUse);
     let newCart;
     if (existing) {
-      newCart = cart.map(item => item.id === productId ? { ...item, quantity: item.quantity + 1 } : item);
+      newCart = cart.map(item =>
+        item.id === productId && (item.selectedSize || '') === sizeToUse
+          ? { ...item, quantity: item.quantity + 1 }
+          : item
+      );
     } else {
-      newCart = [...cart, { ...product, quantity: 1 }];
+      newCart = [...cart, { ...product, selectedSize: sizeToUse, quantity: 1 }];
     }
     saveCart(newCart);
     trackAnalyticsEvent('add_to_cart', { item_id: product.id, item_name: product.name, price: product.price });
@@ -327,9 +341,9 @@ export default function App() {
     setCartOpen(true);
   };
 
-  const changeQty = (productId, change) => {
+  const changeQty = (productId, change, selectedSize = '') => {
     const newCart = cart.map(item => {
-      if (item.id === productId) {
+      if (item.id === productId && (item.selectedSize || '') === selectedSize) {
         const qty = item.quantity + change;
         return qty > 0 ? { ...item, quantity: qty } : null;
       }
@@ -338,8 +352,8 @@ export default function App() {
     saveCart(newCart);
   };
 
-  const removeFromCart = (productId) => {
-    const newCart = cart.filter(item => item.id !== productId);
+  const removeFromCart = (productId, selectedSize = '') => {
+    const newCart = cart.filter(item => !(item.id === productId && (item.selectedSize || '') === selectedSize));
     saveCart(newCart);
   };
 
@@ -360,7 +374,7 @@ export default function App() {
 
   const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || '916385190055';
 
-  const getProductWhatsAppUrl = (product, extraNote = '') => {
+  const getProductWhatsAppUrl = (product, extraNote = '', chosenSize = '') => {
     if (!product) return `https://wa.me/${WHATSAPP_NUMBER}`;
     try {
       const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://curvycomfort.vercel.app';
@@ -381,6 +395,9 @@ export default function App() {
       }
 
       let text = `🛍️ *CURVY COMFORT BOUTIQUE - ORDER INQUIRY*\n\n📌 *Product:* ${product.name || 'Boutique Item'}\n💰 *Price:* ₹${priceStr}\n🏷️ *Category:* ${catStr}\n`;
+      if (chosenSize) {
+        text += `📏 *Selected Size:* ${chosenSize}\n`;
+      }
       if (formattedPhoto) {
         text += `🖼️ *Photo:* ${formattedPhoto}\n`;
       }
@@ -418,6 +435,9 @@ export default function App() {
         }
 
         itemsList += `\n*${index + 1}. ${item.name || 'Boutique Item'}*\n`;
+        if (item.selectedSize) {
+          itemsList += `   • Size: ${item.selectedSize}\n`;
+        }
         itemsList += `   • Qty: ${qty} x ₹${numPrice.toLocaleString('en-IN')} = ₹${itemTotal.toLocaleString('en-IN')}\n`;
         itemsList += `   • Category: ${catStr}\n`;
         if (formattedPhoto) {
@@ -455,8 +475,10 @@ export default function App() {
     // Set active product for detail modal view & reset gallery index
     setActiveDetailProduct(product);
     setDetailImgIndex(0);
+    setSelectedDetailSize(getProductSizes(product)[0] || '');
     setStickyBarProduct(product);
     setProductReviews([]);
+    setReviewSubmitFeedback(null);
     trackAnalyticsEvent('view_item', { item_id: product.id, item_name: product.name, price: product.price });
 
     // Fetch product customer reviews
@@ -515,7 +537,7 @@ export default function App() {
         setAdminLoginOpen(false);
         setAdminEmail('');
         setAdminPassword('');
-        alert('Welcome back, Admin! Catalog administration controls activated.');
+        setAdminDashboardOpen(true);
       } else {
         setAdminLoginError(data.error || 'Authentication failed');
       }
@@ -526,6 +548,8 @@ export default function App() {
 
   const handleAdminLogout = () => {
     setIsAdminActive(false);
+    setAdminDashboardOpen(false);
+    setAdminNotificationToast(null);
     localStorage.removeItem('curvy_comfort_admin_active');
     alert('Admin logged out successfully.');
   };
@@ -560,6 +584,9 @@ export default function App() {
     setProdBadge(product.badge || '');
     const imgs = product.images && product.images.length > 0 ? product.images : [product.image];
     setProdImages(imgs);
+    setProdStockQuantity(String(product.stockQuantity !== undefined && product.stockQuantity !== null ? product.stockQuantity : 10));
+    setProdSizes(getProductSizes(product));
+    setProdIsAvailable(product.isAvailable !== false);
     setProductEditorOpen(true);
   };
 
@@ -570,7 +597,141 @@ export default function App() {
     setProdCategory('ethnic');
     setProdBadge('');
     setProdImages(['']);
+    setProdStockQuantity('10');
+    setProdSizes(['XL', '2XL', '3XL', '4XL']);
+    setProdIsAvailable(true);
     setProductEditorOpen(true);
+  };
+
+  const toggleEditorSize = (size) => {
+    setProdSizes(prev => (
+      prev.includes(size) ? prev.filter(s => s !== size) : [...prev, size]
+    ));
+  };
+
+  const syncInventoryDraftsFromProducts = (productList = products) => {
+    const nextDrafts = {};
+    productList.forEach(p => {
+      nextDrafts[p.id] = {
+        stockQuantity: p.stockQuantity !== undefined && p.stockQuantity !== null ? p.stockQuantity : 10,
+        sizes: getProductSizes(p),
+        isAvailable: p.isAvailable !== false,
+        saving: false,
+        saved: false
+      };
+    });
+    setInventoryDrafts(nextDrafts);
+  };
+
+  const handleSaveInventoryDraft = async (productId) => {
+    const draft = inventoryDrafts[productId];
+    if (!draft) return;
+
+    const parsedQty = parseInt(draft.stockQuantity, 10);
+    if (isNaN(parsedQty) || parsedQty < 0) {
+      alert('Quantity must be 0 or greater.');
+      return;
+    }
+
+    setInventoryDrafts(prev => ({
+      ...prev,
+      [productId]: { ...prev[productId], saving: true, saved: false }
+    }));
+
+    try {
+      const res = await fetch(`${API_BASE}/api/products/${productId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          stockQuantity: parsedQty,
+          sizes: draft.sizes,
+          isAvailable: draft.isAvailable
+        })
+      });
+      if (res.ok) {
+        const updatedProduct = await res.json();
+        setProducts(prev => prev.map(p => p.id === productId ? updatedProduct : p));
+        if (activeDetailProduct && activeDetailProduct.id === productId) {
+          setActiveDetailProduct(updatedProduct);
+        }
+        setInventoryDrafts(prev => ({
+          ...prev,
+          [productId]: {
+            stockQuantity: updatedProduct.stockQuantity,
+            sizes: getProductSizes(updatedProduct),
+            isAvailable: updatedProduct.isAvailable !== false,
+            saving: false,
+            saved: true
+          }
+        }));
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(`Failed to update inventory: ${data.error || 'Server error'}`);
+        setInventoryDrafts(prev => ({
+          ...prev,
+          [productId]: { ...prev[productId], saving: false }
+        }));
+      }
+    } catch (err) {
+      alert('Inventory update request failed.');
+      setInventoryDrafts(prev => ({
+        ...prev,
+        [productId]: { ...prev[productId], saving: false }
+      }));
+    }
+  };
+
+  /** Immediately toggles product availability on the running server in 1 click. */
+  const handleToggleAvailabilityLive = async (product) => {
+    if (!product) return;
+    const currentlyAvailable = isProductInStock(product);
+    const nextAvailable = !currentlyAvailable;
+    const currentQty = Number(product.stockQuantity ?? 10);
+    const nextQty = nextAvailable && currentQty <= 0 ? 1 : currentQty;
+
+    setInventoryDrafts(prev => ({
+      ...prev,
+      [product.id]: {
+        ...(prev[product.id] || { sizes: getProductSizes(product) }),
+        stockQuantity: nextQty,
+        isAvailable: nextAvailable,
+        saving: true,
+        saved: false
+      }
+    }));
+
+    try {
+      const res = await fetch(`${API_BASE}/api/products/${product.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isAvailable: nextAvailable,
+          stockQuantity: nextQty
+        })
+      });
+      if (res.ok) {
+        const updatedProduct = await res.json();
+        setProducts(prev => prev.map(p => p.id === product.id ? updatedProduct : p));
+        if (activeDetailProduct && activeDetailProduct.id === product.id) {
+          setActiveDetailProduct(updatedProduct);
+        }
+        setInventoryDrafts(prev => ({
+          ...prev,
+          [product.id]: {
+            stockQuantity: updatedProduct.stockQuantity,
+            sizes: getProductSizes(updatedProduct),
+            isAvailable: updatedProduct.isAvailable !== false,
+            saving: false,
+            saved: true
+          }
+        }));
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(`Failed to toggle availability: ${data.error || 'Server error'}`);
+      }
+    } catch (err) {
+      alert('Live availability update failed.');
+    }
   };
 
   const handleProductSlotChange = async (index, file) => {
@@ -611,13 +772,22 @@ export default function App() {
       return;
     }
 
+    const parsedQty = parseInt(prodStockQuantity, 10);
+    if (isNaN(parsedQty) || parsedQty < 0) {
+      alert('Please enter a valid stock quantity (0 or more).');
+      return;
+    }
+
     const payload = {
       name: prodName,
       price: parseFloat(prodPrice),
       category: prodCategory,
       badge: prodBadge,
       images: validImages,
-      image: validImages[0]
+      image: validImages[0],
+      stockQuantity: parsedQty,
+      sizes: prodSizes.length > 0 ? prodSizes : ['XL', '2XL', '3XL', '4XL'],
+      isAvailable: prodIsAvailable
     };
 
     try {
@@ -663,48 +833,90 @@ export default function App() {
     }
   };
 
-  const handleReviewSubmit = async (e) => {
-    e.preventDefault();
-    if (!activeDetailProduct || !reviewName.trim() || !reviewComment.trim()) return;
+  const submitReviewRequest = async ({ productId, customerName, rating, comment }) => {
+    const trimmedName = customerName.trim();
+    const trimmedComment = comment.trim();
+    if (!trimmedName || !trimmedComment) {
+      setReviewSubmitFeedback({ type: 'error', text: 'Please enter your name and review comment.' });
+      return false;
+    }
 
     setSubmittingReview(true);
+    setReviewSubmitFeedback(null);
     try {
-      const res = await fetch(`${API_BASE}/api/products/${activeDetailProduct.id}/reviews`, {
+      const res = await fetch(`${API_BASE}/api/reviews`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          customer_name: reviewName.trim(),
-          rating: reviewRating,
-          comment: reviewComment.trim()
+          product_id: productId || null,
+          customer_name: trimmedName,
+          rating,
+          comment: trimmedComment
         })
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        setProductReviews([data.review, ...productReviews]);
-        
-        // Update product rating & reviewsCount in activeDetailProduct and products state
-        const updatedProd = {
-          ...activeDetailProduct,
-          rating: data.updatedRating,
-          reviewsCount: data.updatedReviewsCount
-        };
-        setActiveDetailProduct(updatedProd);
-        setProducts(products.map(p => p.id === updatedProd.id ? updatedProd : p));
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.review) {
+        const createdReview = data.review;
+
+        // Replace default placeholder items once real reviews are added
+        setAllReviewsList(prev => {
+          const withoutMocks = prev.filter(r => !['r1', 'r2', 'r3'].includes(r.id));
+          return [createdReview, ...withoutMocks];
+        });
+
+        if (productId && activeDetailProduct && activeDetailProduct.id === productId) {
+          setProductReviews(prev => [createdReview, ...prev]);
+          const updatedProd = {
+            ...activeDetailProduct,
+            rating: data.updatedRating,
+            reviewsCount: data.updatedReviewsCount
+          };
+          setActiveDetailProduct(updatedProd);
+        }
+
+        if (productId && data.updatedRating !== null && data.updatedRating !== undefined) {
+          setProducts(prev => prev.map(p => (
+            p.id === productId
+              ? { ...p, rating: data.updatedRating, reviewsCount: data.updatedReviewsCount }
+              : p
+          )));
+        }
+
+        if (isAdminActive) {
+          fetchAdminReviews(true);
+        }
 
         setReviewName('');
         setReviewComment('');
         setReviewRating(5);
-        alert('Thank you! Your customer review has been published.');
+        setReviewSubmitFeedback({
+          type: 'success',
+          text: 'Thank you! Your review has been published and sent to our boutique dashboard.'
+        });
+        return true;
       } else {
-        const data = await res.json();
-        alert(`Failed to submit review: ${data.error}`);
+        const errMsg = data.error || 'Failed to submit review.';
+        setReviewSubmitFeedback({ type: 'error', text: errMsg });
+        return false;
       }
     } catch (err) {
-      alert('Review submission request failed.');
+      setReviewSubmitFeedback({ type: 'error', text: 'Network error while submitting your review. Please try again.' });
+      return false;
     } finally {
       setSubmittingReview(false);
     }
+  };
+
+  const handleReviewSubmit = async (e) => {
+    e.preventDefault();
+    if (!activeDetailProduct) return;
+    await submitReviewRequest({
+      productId: activeDetailProduct.id,
+      customerName: reviewName,
+      rating: reviewRating,
+      comment: reviewComment
+    });
   };
 
   const handleDeleteReview = async (reviewId) => {
@@ -713,17 +925,23 @@ export default function App() {
       const res = await fetch(`${API_BASE}/api/reviews/${reviewId}`, { method: 'DELETE' });
       if (res.ok) {
         const data = await res.json();
-        setProductReviews(productReviews.filter(r => r.id !== reviewId));
-        if (activeDetailProduct) {
+        setProductReviews(prev => prev.filter(r => r.id !== reviewId));
+        setAllReviewsList(prev => prev.filter(r => r.id !== reviewId));
+        setAdminReviews(prev => prev.filter(r => r.id !== reviewId));
+        if (typeof data.unreadCount === 'number') {
+          setUnreadReviewCount(data.unreadCount);
+        }
+        if (activeDetailProduct && data.updatedRating !== null && data.updatedRating !== undefined) {
           const updatedProd = {
             ...activeDetailProduct,
             rating: data.updatedRating,
             reviewsCount: data.updatedReviewsCount
           };
           setActiveDetailProduct(updatedProd);
-          setProducts(products.map(p => p.id === updatedProd.id ? updatedProd : p));
+          setProducts(prev => prev.map(p => p.id === updatedProd.id ? updatedProd : p));
+        } else {
+          fetchProducts();
         }
-        alert('Customer review deleted.');
       } else {
         alert('Failed to delete review.');
       }
@@ -732,45 +950,48 @@ export default function App() {
     }
   };
 
-  const handleGeneralReviewSubmit = async (e) => {
-    e.preventDefault();
-    if (!reviewName.trim() || !reviewComment.trim()) {
-      alert('Please enter your name and review comment.');
-      return;
-    }
-
-    const targetProdId = selectedReviewProductId || (products.length > 0 ? products[0].id : null);
-    if (!targetProdId) return;
-
-    setSubmittingReview(true);
+  const handleMarkReviewRead = async (reviewId) => {
     try {
-      const res = await fetch(`${API_BASE}/api/products/${targetProdId}/reviews`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customer_name: reviewName.trim(),
-          rating: reviewRating,
-          comment: reviewComment.trim()
-        })
-      });
-
+      const res = await fetch(`${API_BASE}/api/admin/reviews/${reviewId}/read`, { method: 'PATCH' });
       if (res.ok) {
         const data = await res.json();
-        setAllReviewsList([data.review, ...allReviewsList]);
-        setReviewName('');
-        setReviewComment('');
-        setReviewRating(5);
-        setGeneralReviewModalOpen(false);
-        alert('Thank you! Your customer review has been posted.');
-        fetchProducts();
-      } else {
-        const data = await res.json();
-        alert(`Failed to submit review: ${data.error}`);
+        setAdminReviews(prev => prev.map(r => r.id === reviewId ? { ...r, isReadByAdmin: true } : r));
+        setAllReviewsList(prev => prev.map(r => r.id === reviewId ? { ...r, isReadByAdmin: true } : r));
+        if (typeof data.unreadCount === 'number') {
+          setUnreadReviewCount(data.unreadCount);
+          if (data.unreadCount === 0) setAdminNotificationToast(null);
+        }
       }
     } catch (err) {
-      alert('Review submission request failed.');
-    } finally {
-      setSubmittingReview(false);
+      console.error('Failed to mark review as read:', err);
+    }
+  };
+
+  const handleMarkAllReviewsRead = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/reviews/mark-all-read`, { method: 'PATCH' });
+      if (res.ok) {
+        setAdminReviews(prev => prev.map(r => ({ ...r, isReadByAdmin: true })));
+        setAllReviewsList(prev => prev.map(r => ({ ...r, isReadByAdmin: true })));
+        setUnreadReviewCount(0);
+        setAdminNotificationToast(null);
+      }
+    } catch (err) {
+      console.error('Failed to mark all reviews as read:', err);
+    }
+  };
+
+  const handleGeneralReviewSubmit = async (e) => {
+    e.preventDefault();
+    const ok = await submitReviewRequest({
+      productId: selectedReviewProductId || null,
+      customerName: reviewName,
+      rating: reviewRating,
+      comment: reviewComment
+    });
+    if (ok) {
+      setSelectedReviewProductId('');
+      setGeneralReviewModalOpen(false);
     }
   };
 
@@ -961,6 +1182,7 @@ export default function App() {
               <li><a href="#new-arrivals" className="nav-link" onClick={() => setMobileMenuOpen(false)}>New Arrivals</a></li>
               <li><a href="#collections" className="nav-link" onClick={() => setMobileMenuOpen(false)}>Collections</a></li>
               <li><a href="#best-sellers" className="nav-link" onClick={() => setMobileMenuOpen(false)}>Best Sellers</a></li>
+              <li><a href="#reviews" className="nav-link" onClick={() => setMobileMenuOpen(false)}>Reviews</a></li>
               <li><a href="#about-brand" className="nav-link" onClick={() => setMobileMenuOpen(false)}>About Us</a></li>
               <li><a href="#contact" className="nav-link" onClick={() => setMobileMenuOpen(false)}>Contact</a></li>
             </ul>
@@ -988,6 +1210,69 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* --- ADMIN CONTROL BAR & LIVE REVIEW NOTIFICATIONS --- */}
+      {isAdminActive && (
+        <div className="admin-top-bar" id="admin-top-bar">
+          <div className="admin-top-bar-inner">
+            <span className="admin-top-status">🛡️ Admin Mode Active</span>
+            <div className="admin-top-actions">
+              <button
+                type="button"
+                className="admin-top-btn admin-dashboard-trigger"
+                onClick={() => { fetchAdminReviews(false); setAdminDashboardOpen(true); }}
+              >
+                📊 Admin Dashboard
+                {unreadReviewCount > 0 && (
+                  <span className="admin-notif-badge" title={`${unreadReviewCount} new customer review(s)`}>
+                    🔔 {unreadReviewCount} New
+                  </span>
+                )}
+              </button>
+              <button type="button" className="admin-top-btn" onClick={triggerAddProduct}>➕ Add Product</button>
+              <button type="button" className="admin-top-btn" onClick={() => setBrandingManagerOpen(true)}>🎨 Branding</button>
+              <button type="button" className="admin-top-btn admin-top-logout" onClick={handleAdminLogout}>🔓 Logout</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isAdminActive && adminNotificationToast && (
+        <div className="admin-toast" role="alert">
+          <div className="admin-toast-content">
+            <div className="admin-toast-title">
+              🔔 New Customer Review ({adminNotificationToast.count} unread)
+            </div>
+            <p className="admin-toast-desc">
+              <strong>{adminNotificationToast.latestReviewer}</strong> rated{' '}
+              <strong>{adminNotificationToast.latestRating}★</strong> on{' '}
+              <em>{adminNotificationToast.productName}</em>
+            </p>
+          </div>
+          <div className="admin-toast-actions">
+            <button
+              type="button"
+              className="admin-toast-view-btn"
+              onClick={() => {
+                fetchAdminReviews(false);
+                setAdminReviewFilter('unread');
+                setAdminDashboardOpen(true);
+                setAdminNotificationToast(null);
+              }}
+            >
+              View in Dashboard
+            </button>
+            <button
+              type="button"
+              className="admin-toast-close"
+              onClick={() => setAdminNotificationToast(null)}
+              aria-label="Dismiss notification"
+            >
+              &times;
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* --- HERO SECTION --- */}
       <section className="hero-wrapper" id="home">
@@ -1111,9 +1396,12 @@ export default function App() {
           
           {/* Admin Action Bar */}
           {isAdminActive && (
-            <div id="admin-action-bar" style={{ display: 'block', marginTop: '20px', textAlign: 'center' }}>
+            <div id="admin-action-bar" style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '20px' }}>
+              <button className="btn btn-primary" onClick={() => { fetchAdminReviews(false); setAdminDashboardOpen(true); }}>
+                📊 Admin Dashboard {unreadReviewCount > 0 ? `(${unreadReviewCount} New)` : ''}
+              </button>
               <button className="btn btn-primary" onClick={triggerAddProduct}>➕ Add New Product</button>
-              <button className="btn btn-secondary" onClick={() => { setBrandingManagerOpen(true); }} style={{ marginLeft: '10px' }}>🎨 Edit Branding Images</button>
+              <button className="btn btn-secondary" onClick={() => { setBrandingManagerOpen(true); }}>🎨 Edit Branding Images</button>
             </div>
           )}
         </div>
@@ -1134,19 +1422,46 @@ export default function App() {
         {/* Dynamic Product Grid */}
         <div className="products-grid" id="product-grid">
           {filteredProducts.length === 0 ? (
-            <p className="cart-empty-message" style={{ gridColumn: '1/-1' }}>No styles found in this category.</p>
+            <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: '3.5rem 1.5rem', background: '#ffffff', borderRadius: '20px', border: '2px dashed var(--color-gold)', margin: '1rem 0' }}>
+              <div style={{ fontSize: '3.5rem', marginBottom: '1rem' }}>🛍️</div>
+              <h3 style={{ fontSize: '1.4rem', color: 'var(--color-maroon)', fontFamily: 'Playfair Display, serif', fontWeight: 700, marginBottom: '0.5rem' }}>
+                {isAdminActive ? 'No Products in Store Catalog' : 'Catalog Coming Soon'}
+              </h3>
+              <p style={{ color: '#666', maxWidth: '480px', margin: '0 auto 1.5rem', fontSize: '0.95rem' }}>
+                {isAdminActive
+                  ? 'Click "➕ Add New Product" below to upload your images and list products in your boutique catalog.'
+                  : 'New boutique collections are being added. Please check back shortly or contact us via WhatsApp.'}
+              </p>
+              {isAdminActive && (
+                <button className="btn btn-primary" onClick={triggerAddProduct}>
+                  ➕ Add New Product Now
+                </button>
+              )}
+            </div>
           ) : (
             filteredProducts.map(p => {
               const isWishlisted = wishlist.some(w => w.id === p.id);
+              const inStock = isProductInStock(p);
+              const sizesList = getProductSizes(p);
               return (
-                <div className="product-card" key={p.id}>
-                  {p.badge && (
+                <div className={`product-card ${!inStock ? 'product-out-of-stock' : ''}`} key={p.id}>
+                  {!inStock ? (
+                    <span className="product-badge sale">Out of Stock</span>
+                  ) : p.badge ? (
                     <span className={`product-badge ${p.badge.toLowerCase() === 'sale' ? 'sale' : ''}`}>{p.badge}</span>
-                  )}
+                  ) : null}
                   
                   {/* Admin overlay controls */}
                   {isAdminActive && (
                     <div className="admin-card-controls">
+                      <button
+                        className="admin-card-btn"
+                        style={{ backgroundColor: inStock ? '#10b981' : '#ef4444', color: '#fff' }}
+                        onClick={() => handleToggleAvailabilityLive(p)}
+                        title={inStock ? 'Live: Available (Click to mark Unavailable)' : 'Live: Unavailable (Click to mark Available)'}
+                      >
+                        {inStock ? '✔' : '✕'}
+                      </button>
                       <button className="admin-card-btn admin-btn-edit" onClick={() => triggerEditProduct(p)} title="Edit Catalog Details">✏️</button>
                       <button className="admin-card-btn admin-btn-delete" onClick={() => handleDeleteProduct(p.id, p.name)} title="Delete Product Item">🗑️</button>
                     </div>
@@ -1166,12 +1481,26 @@ export default function App() {
                     <div className="product-rating">
                       {renderStars(p.rating)} <span>({p.reviewsCount})</span>
                     </div>
+                    <div className="product-meta-row">
+                      <span className="product-sizes-text">Sizes: {sizesList.join(', ')}</span>
+                      <span className={`product-stock-pill ${inStock ? 'in-stock' : 'out-stock'}`}>
+                        {inStock
+                          ? (p.stockQuantity <= 5 ? `Only ${p.stockQuantity} left` : `In Stock (${p.stockQuantity})`)
+                          : 'Unavailable'}
+                      </span>
+                    </div>
                     <div className="product-footer">
                       <div className="product-price">
                         ₹{p.price.toLocaleString('en-IN')}
                         {p.originalPrice ? <del style={{ marginLeft: '6px' }}>₹{p.originalPrice.toLocaleString('en-IN')}</del> : ''}
                       </div>
-                      <button className="product-add-cart-btn" onClick={() => addToCart(p.id)} aria-label="Add to Cart">
+                      <button
+                        className="product-add-cart-btn"
+                        onClick={() => addToCart(p.id)}
+                        disabled={!inStock}
+                        title={inStock ? 'Add to Cart' : 'Currently Out of Stock'}
+                        aria-label="Add to Cart"
+                      >
                         <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
                       </button>
                     </div>
@@ -1198,13 +1527,22 @@ export default function App() {
             ) : (
               newArrivals.map(p => {
                 const isWishlisted = wishlist.some(w => w.id === p.id);
+                const inStock = isProductInStock(p);
                 return (
-                  <div className="product-card" key={p.id}>
-                    <span className="product-badge">New</span>
+                  <div className={`product-card ${!inStock ? 'product-out-of-stock' : ''}`} key={p.id}>
+                    <span className={`product-badge ${!inStock ? 'sale' : ''}`}>{!inStock ? 'Out of Stock' : 'New'}</span>
                     
                     {/* Admin overlay controls */}
                     {isAdminActive && (
                       <div className="admin-card-controls">
+                        <button
+                          className="admin-card-btn"
+                          style={{ backgroundColor: inStock ? '#10b981' : '#ef4444', color: '#fff' }}
+                          onClick={() => handleToggleAvailabilityLive(p)}
+                          title={inStock ? 'Live: Available (Click to mark Unavailable)' : 'Live: Unavailable (Click to mark Available)'}
+                        >
+                          {inStock ? '✔' : '✕'}
+                        </button>
                         <button className="admin-card-btn admin-btn-edit" onClick={() => triggerEditProduct(p)}>✏️</button>
                         <button className="admin-card-btn admin-btn-delete" onClick={() => handleDeleteProduct(p.id, p.name)}>🗑️</button>
                       </div>
@@ -1224,11 +1562,17 @@ export default function App() {
                       <div className="product-rating">
                         {renderStars(p.rating)} <span>({p.reviewsCount})</span>
                       </div>
+                      <div className="product-meta-row">
+                        <span className="product-sizes-text">Sizes: {getProductSizes(p).join(', ')}</span>
+                        <span className={`product-stock-pill ${inStock ? 'in-stock' : 'out-stock'}`}>
+                          {inStock ? `Qty: ${p.stockQuantity ?? 10}` : 'Unavailable'}
+                        </span>
+                      </div>
                       <div className="product-footer">
                         <div className="product-price">
                           ₹{p.price.toLocaleString('en-IN')}
                         </div>
-                        <button className="product-add-cart-btn" onClick={() => addToCart(p.id)}>
+                        <button className="product-add-cart-btn" onClick={() => addToCart(p.id)} disabled={!inStock}>
                           <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
                         </button>
                       </div>
@@ -1326,56 +1670,181 @@ export default function App() {
       </section>
 
       {/* --- HOMEPAGE CUSTOMER REVIEWS & RATINGS SECTION --- */}
-      <section className="section" id="reviews" style={{ backgroundColor: 'var(--color-beige-light)', borderRadius: '24px', padding: '3.5rem 1.5rem', margin: '2rem 0' }}>
-        <div className="section-title-wrapper" style={{ marginBottom: '2rem' }}>
-          <span style={{ color: 'var(--color-gold-dark)', fontWeight: 700, letterSpacing: '2px', fontSize: '0.85rem', textTransform: 'uppercase' }}>⭐ Verified Customer Feedback</span>
+      <section className="section reviews-showcase-section" id="reviews">
+        <div className="section-title-wrapper" style={{ marginBottom: '2.2rem' }}>
+          <span className="reviews-eyebrow">⭐ Verified Customer Feedback</span>
           <h2 style={{ fontSize: '2.2rem', marginTop: '0.3rem' }}>Customer Reviews & Ratings</h2>
-          <p style={{ color: 'var(--color-charcoal-light)', maxWidth: '600px', margin: '0.5rem auto' }}>
-            Real reviews and star ratings from women who love Curvy Comfort boutique fashion.
+          <p style={{ color: 'var(--color-charcoal-light)', maxWidth: '620px', margin: '0.5rem auto' }}>
+            Real reviews and star ratings from women who love Curvy Comfort boutique fashion. Share your experience with our community!
           </p>
           <div className="section-divider"></div>
         </div>
 
-        {/* Overall Store Rating Banner */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '2.5rem', background: '#fff', padding: '1.25rem 2rem', borderRadius: '16px', boxShadow: 'var(--shadow-sm)', maxWidth: '680px', margin: '0 auto 2.5rem' }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--color-maroon)', lineHeight: 1 }}>4.9</div>
-            <div style={{ color: '#f59e0b', fontSize: '1.2rem', marginTop: '4px' }}>★★★★★</div>
-            <div style={{ fontSize: '0.8rem', color: '#6b7280', fontWeight: 600 }}>Overall Satisfaction</div>
-          </div>
-          <div style={{ width: '1px', height: '50px', background: 'rgba(212, 175, 55, 0.4)' }}></div>
-          <div style={{ flex: 1, minWidth: '200px' }}>
-            <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-maroon)', marginBottom: '4px' }}>Loved by 1,000+ Curvy Queens</div>
-            <p style={{ fontSize: '0.85rem', color: '#4b5563', margin: 0 }}>Every piece is crafted with premium fabrics and tailored for confidence.</p>
-          </div>
-          <button
-            className="btn btn-primary"
-            onClick={() => setGeneralReviewModalOpen(true)}
-            style={{ borderRadius: '30px', padding: '0.75rem 1.5rem', fontSize: '0.85rem' }}
-          >
-            ⭐ Write a Review
-          </button>
-        </div>
-
-        {/* Reviews Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', maxWidth: '1100px', margin: '0 auto' }}>
-          {allReviewsList.slice(0, 6).map((rev) => (
-            <div key={rev.id} style={{ background: '#fff', padding: '1.5rem', borderRadius: '16px', border: '1px solid rgba(212, 175, 55, 0.25)', boxShadow: '0 4px 15px rgba(0,0,0,0.03)', textAlign: 'left', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <div style={{ color: '#f59e0b', fontSize: '1rem', fontWeight: 700 }}>{renderStars(rev.rating)}</div>
-                  <span style={{ fontSize: '0.75rem', color: '#10b981', background: '#ecfdf5', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>✔ Verified Buyer</span>
+        {/* Dynamic Overall Store Rating Banner */}
+        {(() => {
+          const totalCount = allReviewsList.length;
+          const avgScore = totalCount > 0
+            ? (allReviewsList.reduce((acc, r) => acc + (Number(r.rating) || 5), 0) / totalCount).toFixed(1)
+            : '5.0';
+          return (
+            <div className="reviews-summary-banner">
+              <div style={{ textAlign: 'center' }}>
+                <div className="reviews-summary-score">{avgScore}</div>
+                <div style={{ color: '#f59e0b', fontSize: '1.2rem', marginTop: '4px' }}>{renderStars(Math.round(Number(avgScore)))}</div>
+                <div style={{ fontSize: '0.8rem', color: '#6b7280', fontWeight: 600 }}>
+                  Based on {totalCount} {totalCount === 1 ? 'review' : 'reviews'}
                 </div>
-                <p style={{ fontSize: '0.92rem', color: '#374151', fontStyle: 'italic', margin: '8px 0 12px', lineHeight: 1.5 }}>
-                  "{rev.comment}"
-                </p>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px dashed #f3f4f6', paddingTop: '10px', marginTop: '10px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--color-maroon)', fontSize: '0.88rem' }}>{rev.customerName}</span>
-                <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{rev.created_at ? new Date(rev.created_at).toLocaleDateString('en-IN') : 'Recently'}</span>
+              <div className="reviews-summary-divider"></div>
+              <div style={{ flex: 1, minWidth: '200px' }}>
+                <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-maroon)', marginBottom: '4px' }}>Loved by Curvy Queens Across India</div>
+                <p style={{ fontSize: '0.88rem', color: '#4b5563', margin: 0 }}>Every piece is crafted with breathable fabrics and tailored for confidence. Post your review below!</p>
               </div>
+              {isAdminActive && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => { fetchAdminReviews(false); setAdminDashboardOpen(true); }}
+                  style={{ borderRadius: '30px', padding: '0.65rem 1.25rem', fontSize: '0.8rem' }}
+                >
+                  📊 Manage in Dashboard {unreadReviewCount > 0 ? `(${unreadReviewCount} New)` : ''}
+                </button>
+              )}
             </div>
-          ))}
+          );
+        })()}
+
+        {/* Two-Column Layout: Inline Review Form + Reviews Feed */}
+        <div className="reviews-section-layout">
+          {/* Left: Inline Customer Review Submission Form */}
+          <div className="review-form-card">
+            <span className="modal-tag" style={{ marginBottom: '0.25rem' }}>Share Your Experience</span>
+            <h3 style={{ fontSize: '1.45rem', color: 'var(--color-maroon)', marginBottom: '0.4rem' }}>Post a Customer Review</h3>
+            <p style={{ fontSize: '0.85rem', color: '#6b7280', marginBottom: '1.1rem' }}>
+              Tell us about the fit, fabric comfort, or your boutique experience.
+            </p>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const ok = await submitReviewRequest({
+                  productId: selectedReviewProductId || null,
+                  customerName: reviewName,
+                  rating: reviewRating,
+                  comment: reviewComment
+                });
+                if (ok) setSelectedReviewProductId('');
+              }}
+            >
+              <label className="review-field-label">Product / Experience</label>
+              <select
+                className="modal-input review-input-left"
+                value={selectedReviewProductId}
+                onChange={e => setSelectedReviewProductId(e.target.value)}
+              >
+                <option value="">General Boutique Experience</option>
+                {products.map(p => (
+                  <option key={p.id} value={p.id}>{p.name} (₹{p.price.toLocaleString('en-IN')})</option>
+                ))}
+              </select>
+
+              <label className="review-field-label">Your Name *</label>
+              <input
+                type="text"
+                className="modal-input review-input-left"
+                placeholder="e.g. Priya Sharma"
+                value={reviewName}
+                onChange={e => setReviewName(e.target.value)}
+                required
+              />
+
+              <label className="review-field-label">Your Rating *</label>
+              <div className="review-star-picker">
+                {[1, 2, 3, 4, 5].map(star => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setReviewRating(star)}
+                    className={`review-star-btn ${star <= reviewRating ? 'active' : ''}`}
+                    aria-label={`Rate ${star} stars`}
+                  >
+                    ★
+                  </button>
+                ))}
+                <span className="review-star-label">{reviewRating} / 5 Stars</span>
+              </div>
+
+              <label className="review-field-label">Your Review *</label>
+              <textarea
+                className="modal-input review-input-left"
+                rows="4"
+                style={{ borderRadius: '14px', resize: 'vertical' }}
+                placeholder="Describe fabric quality, fit, comfort, or delivery experience..."
+                value={reviewComment}
+                onChange={e => setReviewComment(e.target.value)}
+                required
+              ></textarea>
+
+              {reviewSubmitFeedback && (
+                <div className={`review-feedback-banner ${reviewSubmitFeedback.type}`}>
+                  {reviewSubmitFeedback.text}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submittingReview}
+                style={{ width: '100%', borderRadius: '30px', padding: '0.85rem 1.2rem', marginTop: '0.5rem' }}
+              >
+                {submittingReview ? 'Publishing Review...' : '⭐ Publish Review'}
+              </button>
+            </form>
+          </div>
+
+          {/* Right: Customer Reviews Grid */}
+          <div className="reviews-cards-grid">
+            {allReviewsList.slice(0, 6).map((rev) => {
+              const displayDate = rev.createdAt || rev.created_at;
+              return (
+                <div key={rev.id} className="review-display-card">
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                      <div style={{ color: '#f59e0b', fontSize: '1rem', fontWeight: 700 }}>{renderStars(rev.rating)}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {isAdminActive && rev.isReadByAdmin === false && (
+                          <span className="review-new-pill">NEW</span>
+                        )}
+                        <span className="review-verified-pill">✔ Verified</span>
+                        {isAdminActive && typeof rev.id === 'number' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteReview(rev.id)}
+                            style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '0.85rem' }}
+                            title="Delete review (Admin)"
+                          >
+                            🗑️
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="review-product-tag">
+                      {rev.productName || 'General Boutique Experience'}
+                    </div>
+                    <p style={{ fontSize: '0.92rem', color: '#374151', fontStyle: 'italic', margin: '8px 0 12px', lineHeight: 1.5 }}>
+                      "{rev.comment}"
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px dashed #f3f4f6', paddingTop: '10px', marginTop: '10px' }}>
+                    <span style={{ fontWeight: 700, color: 'var(--color-maroon)', fontSize: '0.88rem' }}>{rev.customerName}</span>
+                    <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>
+                      {displayDate ? new Date(displayDate).toLocaleDateString('en-IN') : 'Recently'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 
@@ -1463,9 +1932,21 @@ export default function App() {
             <h4 className="footer-title">Customer Support</h4>
             <ul className="footer-links">
               <li><a href="#about-brand">About Our Boutique</a></li>
+              <li><a href="#reviews">Customer Reviews</a></li>
               <li><a href={`https://wa.me/${WHATSAPP_NUMBER}?text=Hello%20Curvy%20Comfort%2C%20I%20would%20like%20to%20know%20about%20shipping%20rates.`} target="_blank" rel="noopener noreferrer">Shipping Policy</a></li>
               <li><a href={`https://wa.me/${WHATSAPP_NUMBER}?text=Hello%20Curvy%20Comfort%2C%20I%20would%20like%20to%20know%20about%20returns.`} target="_blank" rel="noopener noreferrer">Returns & Exchanges</a></li>
               <li><a href="https://chat.whatsapp.com/KIzgCae5jP07ljrVUdpPnb" target="_blank" rel="noopener noreferrer">WhatsApp Community</a></li>
+              {isAdminActive && (
+                <li>
+                  <button
+                    onClick={() => { fetchAdminReviews(false); setAdminDashboardOpen(true); }}
+                    className="footer-links-btn"
+                    style={{ color: 'var(--color-gold)', fontWeight: 700, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                  >
+                    📊 Admin Dashboard {unreadReviewCount > 0 ? `(${unreadReviewCount} New)` : ''}
+                  </button>
+                </li>
+              )}
               <li>
                 {isAdminActive ? (
                   <button onClick={handleAdminLogout} className="footer-links-btn" style={{ color: 'var(--color-gold)', fontWeight: 700, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
@@ -1532,18 +2013,21 @@ export default function App() {
               </div>
             ) : (
               cart.map(p => (
-                <div className="cart-item" key={p.id}>
+                <div className="cart-item" key={`${p.id}_${p.selectedSize || 'default'}`}>
                   <img src={p.image} alt={p.name} className="cart-item-img" />
                   <div className="cart-item-details">
                     <h4 className="cart-item-title">{p.name}</h4>
+                    {p.selectedSize && (
+                      <span style={{ display: 'block', fontSize: '0.78rem', color: '#6b7280', fontWeight: 600 }}>Size: {p.selectedSize}</span>
+                    )}
                     <span className="cart-item-price">₹{p.price.toLocaleString('en-IN')} x {p.quantity}</span>
                     <div className="cart-item-qty">
-                      <button className="qty-btn" onClick={() => changeQty(p.id, -1)}>-</button>
+                      <button className="qty-btn" onClick={() => changeQty(p.id, -1, p.selectedSize || '')}>-</button>
                       <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{p.quantity}</span>
-                      <button className="qty-btn" onClick={() => changeQty(p.id, 1)}>+</button>
+                      <button className="qty-btn" onClick={() => changeQty(p.id, 1, p.selectedSize || '')}>+</button>
                     </div>
                   </div>
-                  <button className="cart-item-remove" onClick={() => removeFromCart(p.id)}>&times;</button>
+                  <button className="cart-item-remove" onClick={() => removeFromCart(p.id, p.selectedSize || '')}>&times;</button>
                 </div>
               ))
             )}
@@ -1788,6 +2272,51 @@ export default function App() {
                   onChange={e => setProdBadge(e.target.value)}
                 />
 
+                {/* INVENTORY: QUANTITY, AVAILABILITY & SIZES */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '8px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '8px 0 5px' }}>Stock Quantity *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      className="modal-input"
+                      style={{ textAlign: 'left', margin: 0 }}
+                      placeholder="e.g. 10"
+                      value={prodStockQuantity}
+                      onChange={e => setProdStockQuantity(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '8px 0 5px' }}>Availability Status *</label>
+                    <select
+                      className="modal-input"
+                      style={{ textAlign: 'left', margin: 0, width: '100%', backgroundColor: 'var(--color-white)' }}
+                      value={prodIsAvailable ? 'available' : 'unavailable'}
+                      onChange={e => setProdIsAvailable(e.target.value === 'available')}
+                    >
+                      <option value="available">Available (In Stock)</option>
+                      <option value="unavailable">Not Available / Out of Stock</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '14px 0 6px' }}>
+                  Available Sizes (Click to select/deselect)
+                </label>
+                <div className="admin-size-selector">
+                  {ALL_SIZE_OPTIONS.map(size => (
+                    <button
+                      key={size}
+                      type="button"
+                      className={`admin-size-chip ${prodSizes.includes(size) ? 'selected' : ''}`}
+                      onClick={() => toggleEditorSize(size)}
+                    >
+                      {size}
+                    </button>
+                  ))}
+                </div>
+
                 {/* MULTI-IMAGE UPLOAD SLOTS (1 TO 4 IMAGES PER PRODUCT) */}
                 <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '15px 0 5px' }}>
                   Product Images (1 to 4 Images required) *
@@ -1969,36 +2498,83 @@ export default function App() {
                 );
               })()}
 
-              {/* ACTION BUTTONS */}
-              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '2rem' }}>
-                <a
-                  href={getProductWhatsAppUrl(activeDetailProduct)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-primary"
-                  onClick={() => triggerDirectWhatsAppOrder(activeDetailProduct)}
-                  style={{ flex: '1 1 200px', borderRadius: '30px', padding: '0.85rem 1.2rem', backgroundColor: '#25D366', borderColor: '#25D366', color: '#fff', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', textDecoration: 'none' }}
-                >
-                  <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M12.012 2c-5.506 0-9.989 4.478-9.99 9.984 0 1.764.459 3.488 1.333 5.006L2 22l5.127-1.339a9.92 9.92 0 0 0 4.885 1.28h.004c5.507 0 9.99-4.478 9.99-9.985 0-2.667-1.038-5.174-2.925-7.06A9.923 9.923 0 0 0 12.012 2z"/></svg>
-                  Order via WhatsApp
-                </a>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => addToCart(activeDetailProduct.id)}
-                  style={{ flex: '1 1 150px', borderRadius: '30px', padding: '0.85rem 1.2rem', borderColor: 'var(--color-maroon)', color: 'var(--color-maroon)' }}
-                >
-                  Add to Cart
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => toggleWishlist(activeDetailProduct.id)}
-                  style={{ borderRadius: '30px', padding: '0.85rem 1.2rem' }}
-                >
-                  {wishlist.some(w => w.id === activeDetailProduct.id) ? '❤️ Saved' : '🤍 Wishlist'}
-                </button>
-              </div>
+              {/* AVAILABILITY & SIZE SELECTOR */}
+              {(() => {
+                const detailInStock = isProductInStock(activeDetailProduct);
+                const detailSizes = getProductSizes(activeDetailProduct);
+                const detailQty = activeDetailProduct.stockQuantity !== undefined && activeDetailProduct.stockQuantity !== null ? activeDetailProduct.stockQuantity : 10;
+
+                return (
+                  <>
+                    <div className="detail-inventory-box">
+                      <div className="detail-stock-status">
+                        <span className={`product-stock-pill ${detailInStock ? 'in-stock' : 'out-stock'}`}>
+                          {detailInStock ? `✔ Available (${detailQty} in stock)` : '✕ Currently Unavailable / Out of Stock'}
+                        </span>
+                      </div>
+                      <div className="detail-size-picker">
+                        <span className="detail-size-label">Select Size:</span>
+                        <div className="detail-size-chips">
+                          {detailSizes.map(size => (
+                            <button
+                              key={size}
+                              type="button"
+                              className={`detail-size-chip ${selectedDetailSize === size ? 'active' : ''}`}
+                              onClick={() => setSelectedDetailSize(size)}
+                              disabled={!detailInStock}
+                            >
+                              {size}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* ACTION BUTTONS */}
+                    <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '2rem' }}>
+                      {detailInStock ? (
+                        <a
+                          href={getProductWhatsAppUrl(activeDetailProduct, '', selectedDetailSize)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-primary"
+                          onClick={() => triggerDirectWhatsAppOrder(activeDetailProduct, selectedDetailSize ? `Size: ${selectedDetailSize}` : '')}
+                          style={{ flex: '1 1 200px', borderRadius: '30px', padding: '0.85rem 1.2rem', backgroundColor: '#25D366', borderColor: '#25D366', color: '#fff', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', textDecoration: 'none' }}
+                        >
+                          <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M12.012 2c-5.506 0-9.989 4.478-9.99 9.984 0 1.764.459 3.488 1.333 5.006L2 22l5.127-1.339a9.92 9.92 0 0 0 4.885 1.28h.004c5.507 0 9.99-4.478 9.99-9.985 0-2.667-1.038-5.174-2.925-7.06A9.923 9.923 0 0 0 12.012 2z"/></svg>
+                          Order via WhatsApp
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          className="btn btn-secondary"
+                          style={{ flex: '1 1 200px', borderRadius: '30px', padding: '0.85rem 1.2rem', opacity: 0.6, cursor: 'not-allowed' }}
+                        >
+                          Currently Out of Stock
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={!detailInStock}
+                        onClick={() => addToCart(activeDetailProduct.id, selectedDetailSize)}
+                        style={{ flex: '1 1 150px', borderRadius: '30px', padding: '0.85rem 1.2rem', borderColor: 'var(--color-maroon)', color: 'var(--color-maroon)', opacity: detailInStock ? 1 : 0.5 }}
+                      >
+                        {detailInStock ? 'Add to Cart' : 'Unavailable'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => toggleWishlist(activeDetailProduct.id)}
+                        style={{ borderRadius: '30px', padding: '0.85rem 1.2rem' }}
+                      >
+                        {wishlist.some(w => w.id === activeDetailProduct.id) ? '❤️ Saved' : '🤍 Wishlist'}
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
 
               {/* CUSTOMER REVIEWS SECTION */}
               <div style={{ borderTop: '1px solid rgba(212, 175, 55, 0.3)', paddingTop: '1.5rem' }}>
@@ -2050,6 +2626,11 @@ export default function App() {
                       required
                     ></textarea>
                   </div>
+                  {reviewSubmitFeedback && (
+                    <div className={`review-feedback-banner ${reviewSubmitFeedback.type}`} style={{ marginBottom: '10px' }}>
+                      {reviewSubmitFeedback.text}
+                    </div>
+                  )}
                   <button
                     type="submit"
                     className="btn btn-primary"
@@ -2071,7 +2652,9 @@ export default function App() {
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <strong style={{ fontSize: '0.9rem', color: '#1f2937' }}>{r.customerName}</strong>
                             <span style={{ color: '#f59e0b', fontSize: '0.85rem' }}>{renderStars(r.rating)}</span>
-                            <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{r.createdAt ? new Date(r.createdAt).toLocaleDateString() : ''}</span>
+                            <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>
+                              {(r.createdAt || r.created_at) ? new Date(r.createdAt || r.created_at).toLocaleDateString('en-IN') : ''}
+                            </span>
                           </div>
                           <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#4b5563', lineHeight: '1.4' }}>{r.comment}</p>
                         </div>
@@ -2163,12 +2746,14 @@ export default function App() {
               <p className="modal-text" style={{ textAlign: 'center', marginBottom: '1.5rem' }}>We value your experience! Share your feedback with our boutique community.</p>
 
               <form className="modal-form" onSubmit={handleGeneralReviewSubmit}>
-                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', marginBottom: '5px' }}>Select Product *</label>
+                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', marginBottom: '5px' }}>Product / Experience</label>
                 <select
                   className="modal-input"
+                  style={{ textAlign: 'left', backgroundColor: '#fff' }}
                   value={selectedReviewProductId}
                   onChange={e => setSelectedReviewProductId(e.target.value)}
                 >
+                  <option value="">General Boutique Experience</option>
                   {products.map(p => (
                     <option key={p.id} value={p.id}>{p.name} (₹{p.price})</option>
                   ))}
@@ -2178,6 +2763,7 @@ export default function App() {
                 <input
                   type="text"
                   className="modal-input"
+                  style={{ textAlign: 'left' }}
                   placeholder="e.g. Priya Sharma"
                   value={reviewName}
                   onChange={e => setReviewName(e.target.value)}
@@ -2211,12 +2797,19 @@ export default function App() {
                 <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-maroon)', display: 'block', margin: '12px 0 5px' }}>Your Review / Experience *</label>
                 <textarea
                   className="modal-input"
+                  style={{ textAlign: 'left', borderRadius: '14px' }}
                   rows="4"
                   placeholder="Share details about fabric quality, fit, delivery speed..."
                   value={reviewComment}
                   onChange={e => setReviewComment(e.target.value)}
                   required
                 ></textarea>
+
+                {reviewSubmitFeedback && (
+                  <div className={`review-feedback-banner ${reviewSubmitFeedback.type}`} style={{ marginBottom: '10px' }}>
+                    {reviewSubmitFeedback.text}
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', gap: '12px', marginTop: '1.5rem' }}>
                   <button type="submit" className="btn btn-primary" disabled={submittingReview} style={{ flex: 1, borderRadius: '30px', padding: '0.8rem 1rem' }}>
@@ -2227,6 +2820,299 @@ export default function App() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL: ADMIN DASHBOARD & CUSTOMER REVIEW NOTIFICATIONS --- */}
+      {isAdminActive && adminDashboardOpen && (
+        <div className="modal-backdrop open" id="admin-dashboard-modal-backdrop" onClick={() => setAdminDashboardOpen(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '860px' }}>
+            <button className="modal-close-btn" onClick={() => setAdminDashboardOpen(false)}>&times;</button>
+            <div className="modal-body" style={{ padding: '2.2rem 1.8rem 1.8rem', textAlign: 'left' }}>
+              <span className="modal-tag">Boutique Management Center</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '1.25rem' }}>
+                <h3 className="modal-title" style={{ textAlign: 'left', margin: 0, fontSize: '1.85rem' }}>
+                  Admin Dashboard
+                </h3>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-primary" onClick={() => { setAdminDashboardOpen(false); triggerAddProduct(); }} style={{ padding: '0.55rem 1rem', fontSize: '0.78rem' }}>
+                    ➕ Add Product
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => { setAdminDashboardOpen(false); setBrandingManagerOpen(true); }} style={{ padding: '0.55rem 1rem', fontSize: '0.78rem' }}>
+                    🎨 Branding
+                  </button>
+                </div>
+              </div>
+
+              {/* Dashboard Summary KPI Cards */}
+              {(() => {
+                const totalRevs = adminReviews.length;
+                const avgRating = totalRevs > 0
+                  ? (adminReviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / totalRevs).toFixed(1)
+                  : '—';
+                const filteredAdminReviews = adminReviews.filter(r => {
+                  if (adminReviewFilter === 'unread') return !r.isReadByAdmin;
+                  if (adminReviewFilter === 'low') return Number(r.rating) <= 3;
+                  return true;
+                });
+
+                return (
+                  <>
+                    <div className="admin-kpi-grid">
+                      <div className="admin-kpi-card">
+                        <div className="admin-kpi-value">{products.length}</div>
+                        <div className="admin-kpi-label">Catalog Products</div>
+                      </div>
+                      <div className="admin-kpi-card">
+                        <div className="admin-kpi-value">{totalRevs}</div>
+                        <div className="admin-kpi-label">Total Reviews</div>
+                      </div>
+                      <div className={`admin-kpi-card ${unreadReviewCount > 0 ? 'highlight' : ''}`}>
+                        <div className="admin-kpi-value">{unreadReviewCount}</div>
+                        <div className="admin-kpi-label">New / Unread Alerts</div>
+                      </div>
+                      <div className="admin-kpi-card">
+                        <div className="admin-kpi-value">{avgRating} ★</div>
+                        <div className="admin-kpi-label">Average Rating</div>
+                      </div>
+                    </div>
+
+                    {/* Dashboard Main Tabs */}
+                    <div className="admin-dashboard-tabs">
+                      <button
+                        type="button"
+                        className={`admin-dashboard-tab ${adminDashboardTab === 'reviews' ? 'active' : ''}`}
+                        onClick={() => setAdminDashboardTab('reviews')}
+                      >
+                        📝 Customer Reviews {unreadReviewCount > 0 ? `(${unreadReviewCount} New)` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        className={`admin-dashboard-tab ${adminDashboardTab === 'inventory' ? 'active' : ''}`}
+                        onClick={() => {
+                          syncInventoryDraftsFromProducts();
+                          setAdminDashboardTab('inventory');
+                        }}
+                      >
+                        📦 Product Quantity, Sizes & Availability ({products.length})
+                      </button>
+                    </div>
+
+                    {adminDashboardTab === 'reviews' ? (
+                      <>
+                        {/* Reviews Filter & Actions Toolbar */}
+                        <div className="admin-reviews-toolbar">
+                          <div className="admin-filter-tabs">
+                            <button
+                              type="button"
+                              className={`admin-filter-tab ${adminReviewFilter === 'all' ? 'active' : ''}`}
+                              onClick={() => setAdminReviewFilter('all')}
+                            >
+                              All Reviews ({totalRevs})
+                            </button>
+                            <button
+                              type="button"
+                              className={`admin-filter-tab ${adminReviewFilter === 'unread' ? 'active' : ''}`}
+                              onClick={() => setAdminReviewFilter('unread')}
+                            >
+                              🔔 New ({unreadReviewCount})
+                            </button>
+                            <button
+                              type="button"
+                              className={`admin-filter-tab ${adminReviewFilter === 'low' ? 'active' : ''}`}
+                              onClick={() => setAdminReviewFilter('low')}
+                            >
+                              ⚠️ Low Ratings (1–3★)
+                            </button>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button
+                              type="button"
+                              className="admin-toolbar-btn"
+                              onClick={() => fetchAdminReviews(false)}
+                            >
+                              🔄 Refresh
+                            </button>
+                            {unreadReviewCount > 0 && (
+                              <button
+                                type="button"
+                                className="admin-toolbar-btn mark-all"
+                                onClick={handleMarkAllReviewsRead}
+                              >
+                                ✓ Mark All Read
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Admin Reviews List */}
+                        <div className="admin-reviews-list">
+                          {filteredAdminReviews.length === 0 ? (
+                            <div className="admin-reviews-empty">
+                              {adminReviewFilter === 'unread'
+                                ? 'All customer reviews have been reviewed and marked as read.'
+                                : 'No customer reviews match this filter yet.'}
+                            </div>
+                          ) : (
+                            filteredAdminReviews.map(rev => {
+                              const createdStr = rev.createdAt || rev.created_at;
+                              const isUnread = !rev.isReadByAdmin;
+                              return (
+                                <div key={rev.id} className={`admin-review-row ${isUnread ? 'unread' : ''}`}>
+                                  <div className="admin-review-main">
+                                    <div className="admin-review-meta">
+                                      {isUnread && <span className="review-new-pill">NEW</span>}
+                                      <strong style={{ color: 'var(--color-maroon)', fontSize: '0.95rem' }}>{rev.customerName}</strong>
+                                      <span style={{ color: '#f59e0b', fontWeight: 700, fontSize: '0.9rem' }}>{renderStars(rev.rating)} ({rev.rating}/5)</span>
+                                      <span className="review-product-tag">{rev.productName || 'General Boutique Experience'}</span>
+                                      <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>
+                                        {createdStr ? new Date(createdStr).toLocaleString('en-IN') : ''}
+                                      </span>
+                                    </div>
+                                    <p className="admin-review-comment">"{rev.comment}"</p>
+                                  </div>
+                                  <div className="admin-review-actions">
+                                    {isUnread && (
+                                      <button
+                                        type="button"
+                                        className="admin-row-btn read"
+                                        onClick={() => handleMarkReviewRead(rev.id)}
+                                      >
+                                        ✓ Mark Read
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="admin-row-btn delete"
+                                      onClick={() => handleDeleteReview(rev.id)}
+                                      title="Delete Review"
+                                    >
+                                      🗑️ Delete
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      /* Product Inventory & Availability Tab */
+                      <div className="admin-inventory-list">
+                        {products.length === 0 ? (
+                          <div className="admin-reviews-empty">
+                            No products in catalog yet. Click "Add Product" to create one.
+                          </div>
+                        ) : (
+                          products.map(p => {
+                            const draft = inventoryDrafts[p.id] || {
+                              stockQuantity: p.stockQuantity !== undefined && p.stockQuantity !== null ? p.stockQuantity : 10,
+                              sizes: getProductSizes(p),
+                              isAvailable: p.isAvailable !== false,
+                              saving: false,
+                              saved: false
+                            };
+                            return (
+                              <div key={p.id} className="admin-inventory-row">
+                                <div className="admin-inventory-product-info">
+                                  <img src={p.image} alt={p.name} className="admin-inventory-thumb" />
+                                  <div>
+                                    <strong style={{ color: 'var(--color-maroon)', fontSize: '0.95rem', display: 'block' }}>{p.name}</strong>
+                                    <span style={{ fontSize: '0.78rem', color: '#6b7280' }}>
+                                      ₹{p.price.toLocaleString('en-IN')} · {p.category}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="admin-inventory-controls">
+                                  <div className="admin-inventory-field">
+                                    <label>Quantity</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      className="admin-inventory-qty-input"
+                                      value={draft.stockQuantity}
+                                      onChange={e => setInventoryDrafts(prev => ({
+                                        ...prev,
+                                        [p.id]: { ...draft, stockQuantity: e.target.value, saved: false }
+                                      }))}
+                                    />
+                                  </div>
+
+                                  <div className="admin-inventory-field">
+                                    <label>Availability (Live)</label>
+                                    <button
+                                      type="button"
+                                      className={`admin-avail-toggle ${draft.isAvailable && Number(draft.stockQuantity) > 0 ? 'available' : 'unavailable'}`}
+                                      disabled={draft.saving}
+                                      onClick={() => handleToggleAvailabilityLive(p)}
+                                      title="Click to update availability immediately on the running server"
+                                    >
+                                      {draft.saving
+                                        ? 'Updating...'
+                                        : draft.isAvailable && Number(draft.stockQuantity) > 0
+                                          ? '✔ Available'
+                                          : '✕ Not Available'}
+                                    </button>
+                                  </div>
+
+                                  <div className="admin-inventory-field sizes-field">
+                                    <label>Sizes</label>
+                                    <div className="admin-size-selector compact">
+                                      {ALL_SIZE_OPTIONS.map(size => (
+                                        <button
+                                          key={size}
+                                          type="button"
+                                          className={`admin-size-chip compact ${draft.sizes.includes(size) ? 'selected' : ''}`}
+                                          onClick={() => {
+                                            const nextSizes = draft.sizes.includes(size)
+                                              ? draft.sizes.filter(s => s !== size)
+                                              : [...draft.sizes, size];
+                                            setInventoryDrafts(prev => ({
+                                              ...prev,
+                                              [p.id]: { ...draft, sizes: nextSizes, saved: false }
+                                            }));
+                                          }}
+                                        >
+                                          {size}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div className="admin-inventory-save-col">
+                                    <button
+                                      type="button"
+                                      className="admin-row-btn read"
+                                      disabled={draft.saving}
+                                      onClick={() => handleSaveInventoryDraft(p.id)}
+                                    >
+                                      {draft.saving ? 'Saving...' : draft.saved ? '✓ Saved' : '💾 Save'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="admin-toolbar-btn"
+                                      onClick={() => {
+                                        setAdminDashboardOpen(false);
+                                        triggerEditProduct(p);
+                                      }}
+                                    >
+                                      ✏️ Full Edit
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>

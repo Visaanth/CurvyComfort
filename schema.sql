@@ -14,7 +14,10 @@ CREATE TABLE IF NOT EXISTS products (
     image LONGTEXT NOT NULL, -- Primary cover image
     images LONGTEXT DEFAULT NULL, -- JSON array of 1 to 4 product gallery images
     badge VARCHAR(50) DEFAULT '',
-    is_new BOOLEAN DEFAULT FALSE
+    is_new BOOLEAN DEFAULT FALSE,
+    stock_quantity INT DEFAULT 10,
+    sizes TEXT DEFAULT NULL,
+    is_available BOOLEAN DEFAULT TRUE
 );
 
 -- 2. Branding Settings Table
@@ -34,10 +37,12 @@ CREATE TABLE IF NOT EXISTS orders (
 -- 4. Customer Reviews Table
 CREATE TABLE IF NOT EXISTS reviews (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    product_id VARCHAR(50) NOT NULL,
+    product_id VARCHAR(50) DEFAULT NULL,
+    product_name VARCHAR(255) DEFAULT NULL,
     customer_name VARCHAR(100) NOT NULL,
     rating INT NOT NULL CHECK (rating >= 1 AND rating <= 5),
     comment TEXT NOT NULL,
+    is_read_by_admin BOOLEAN DEFAULT FALSE,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
 );

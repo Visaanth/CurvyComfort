@@ -156,6 +156,49 @@ const Product = sequelize.define('Product', {
     type: DataTypes.BOOLEAN,
     defaultValue: false,
     field: 'is_new'
+  },
+  stockQuantity: {
+    type: DataTypes.INTEGER,
+    defaultValue: 10,
+    field: 'stock_quantity',
+    get() {
+      const rawValue = this.getDataValue('stockQuantity');
+      return rawValue === null || rawValue === undefined ? 10 : parseInt(rawValue, 10);
+    }
+  },
+  sizes: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    get() {
+      const rawValue = this.getDataValue('sizes');
+      if (rawValue) {
+        try {
+          const parsed = JSON.parse(rawValue);
+          if (Array.isArray(parsed)) return parsed;
+        } catch (e) {
+          return rawValue.split(',').map(s => s.trim()).filter(Boolean);
+        }
+      }
+      return ['XL', '2XL', '3XL', '4XL'];
+    },
+    set(val) {
+      if (Array.isArray(val)) {
+        const cleaned = val.map(s => String(s).trim()).filter(Boolean);
+        this.setDataValue('sizes', JSON.stringify(cleaned));
+      } else if (typeof val === 'string') {
+        const cleaned = val.split(',').map(s => s.trim()).filter(Boolean);
+        this.setDataValue('sizes', JSON.stringify(cleaned));
+      }
+    }
+  },
+  isAvailable: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: true,
+    field: 'is_available',
+    get() {
+      const rawValue = this.getDataValue('isAvailable');
+      return rawValue === null || rawValue === undefined ? true : Boolean(rawValue);
+    }
   }
 }, {
   tableName: 'products',
@@ -214,8 +257,13 @@ const Review = sequelize.define('Review', {
   },
   productId: {
     type: DataTypes.STRING(50),
-    allowNull: false,
+    allowNull: true,
     field: 'product_id'
+  },
+  productName: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    field: 'product_name'
   },
   customerName: {
     type: DataTypes.STRING(100),
@@ -230,6 +278,11 @@ const Review = sequelize.define('Review', {
     type: DataTypes.TEXT,
     allowNull: false
   },
+  isReadByAdmin: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+    field: 'is_read_by_admin'
+  },
   createdAt: {
     type: DataTypes.DATE,
     defaultValue: Sequelize.literal('CURRENT_TIMESTAMP'),
@@ -240,8 +293,8 @@ const Review = sequelize.define('Review', {
   timestamps: false
 });
 
-Product.hasMany(Review, { foreignKey: 'productId', as: 'reviews' });
-Review.belongsTo(Product, { foreignKey: 'productId' });
+Product.hasMany(Review, { foreignKey: 'productId', as: 'reviews', constraints: false });
+Review.belongsTo(Product, { foreignKey: 'productId', constraints: false });
 
 // --- SUPABASE CLIENT & IMAGE UPLOADER ---
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -344,13 +397,27 @@ const serializeOrder = (order) => {
   };
 };
 
+// Ensure products and reviews tables include latest inventory & notification columns
+async function ensureProductSchema() {
+  await sequelize.query('ALTER TABLE products ADD COLUMN IF NOT EXISTS stock_quantity INTEGER DEFAULT 10;');
+  await sequelize.query('ALTER TABLE products ADD COLUMN IF NOT EXISTS sizes TEXT;');
+  await sequelize.query('ALTER TABLE products ADD COLUMN IF NOT EXISTS is_available BOOLEAN DEFAULT TRUE;');
+}
+
+async function ensureReviewSchema() {
+  await sequelize.query('ALTER TABLE reviews ALTER COLUMN product_id DROP NOT NULL;');
+  await sequelize.query('ALTER TABLE reviews ADD COLUMN IF NOT EXISTS product_name VARCHAR(255);');
+  await sequelize.query('ALTER TABLE reviews ADD COLUMN IF NOT EXISTS is_read_by_admin BOOLEAN DEFAULT FALSE;');
+}
+
 // Initialize connection and sync tables
 try {
   await sequelize.authenticate();
   console.log('Database connection has been established successfully.');
-  
-  // Sync schemas with Postgres database (create tables if they do not exist)
+
   await sequelize.sync();
+  await ensureProductSchema();
+  await ensureReviewSchema();
 } catch (err) {
   console.error('Database connection failed or tables already exist. Error:', err);
 }
@@ -361,6 +428,39 @@ try {
 app.get('/api/health', (req, res) => {
   res.status(200).json({ status: "healthy", database: "connected" });
 });
+
+/** Parses and validates product inventory fields (quantity, sizes, availability). */
+function parseInventoryInput(data, isCreate = false) {
+  const result = {};
+  const rawQty = data.stockQuantity !== undefined ? data.stockQuantity : (data.stock_quantity !== undefined ? data.stock_quantity : data.quantity);
+  if (rawQty !== undefined) {
+    const parsedQty = parseInt(rawQty, 10);
+    if (isNaN(parsedQty) || parsedQty < 0) {
+      return { error: "Stock quantity must be a non-negative integer (0 or more)." };
+    }
+    result.stockQuantity = parsedQty;
+  } else if (isCreate) {
+    result.stockQuantity = 10;
+  }
+
+  if (data.sizes !== undefined) {
+    const sizeList = Array.isArray(data.sizes)
+      ? data.sizes.map(s => String(s).trim()).filter(Boolean)
+      : String(data.sizes).split(',').map(s => s.trim()).filter(Boolean);
+    result.sizes = sizeList;
+  } else if (isCreate) {
+    result.sizes = ['XL', '2XL', '3XL', '4XL'];
+  }
+
+  const rawAvail = data.isAvailable !== undefined ? data.isAvailable : data.is_available;
+  if (rawAvail !== undefined) {
+    result.isAvailable = Boolean(rawAvail);
+  } else if (isCreate) {
+    result.isAvailable = result.stockQuantity > 0;
+  }
+
+  return result;
+}
 
 // Products Endpoints
 app.get('/api/products', async (req, res) => {
@@ -384,6 +484,11 @@ app.post('/api/products', async (req, res) => {
       if (!data[field]) {
         return res.status(400).json({ error: `Field '${field}' is required` });
       }
+    }
+
+    const inventory = parseInventoryInput(data, true);
+    if (inventory.error) {
+      return res.status(400).json({ error: inventory.error });
     }
 
     let inputImages = [];
@@ -416,7 +521,10 @@ app.post('/api/products', async (req, res) => {
       image: processedImages[0],
       images: processedImages,
       badge: data.badge || '',
-      isNew: data.isNew !== undefined ? data.isNew : true
+      isNew: data.isNew !== undefined ? data.isNew : true,
+      stockQuantity: inventory.stockQuantity,
+      sizes: inventory.sizes,
+      isAvailable: inventory.isAvailable
     });
 
     res.status(201).json(newProduct);
@@ -435,10 +543,18 @@ app.put('/api/products/:id', async (req, res) => {
       return res.status(404).json({ error: `Product with ID ${id} not found` });
     }
 
+    const inventory = parseInventoryInput(data, false);
+    if (inventory.error) {
+      return res.status(400).json({ error: inventory.error });
+    }
+
     if (data.name !== undefined) product.name = data.name;
     if (data.price !== undefined) product.price = data.price;
     if (data.category !== undefined) product.category = data.category;
     if (data.badge !== undefined) product.badge = data.badge;
+    if (inventory.stockQuantity !== undefined) product.stockQuantity = inventory.stockQuantity;
+    if (inventory.sizes !== undefined) product.sizes = inventory.sizes;
+    if (inventory.isAvailable !== undefined) product.isAvailable = inventory.isAvailable;
     
     if (data.images !== undefined || data.image !== undefined) {
       let inputImages = [];
@@ -605,16 +721,113 @@ app.post('/api/orders', async (req, res) => {
   }
 });
 
-// Reviews Endpoints
+// Reviews Helpers & Endpoints
+
+/** Recalculates and persists a product's average rating and review count. */
+async function recalculateProductRating(productId) {
+  if (!productId) {
+    return { updatedRating: null, updatedReviewsCount: null };
+  }
+  const allReviews = await Review.findAll({ where: { productId } });
+  const count = allReviews.length;
+  const totalRating = allReviews.reduce((sum, r) => sum + r.rating, 0);
+  const avgRating = count > 0 ? parseFloat((totalRating / count).toFixed(1)) : 4.5;
+
+  const product = await Product.findByPk(productId);
+  if (product) {
+    product.rating = avgRating;
+    product.reviewsCount = count;
+    await product.save();
+  }
+  return { updatedRating: avgRating, updatedReviewsCount: count };
+}
+
+/** Validates input, creates a customer review, and updates product stats when linked to a product. */
+async function createCustomerReview({ productId, customerName, rating, comment }) {
+  if (!customerName || !comment || !rating) {
+    return { status: 400, body: { error: "Customer name, rating (1-5), and comment are required." } };
+  }
+
+  const numericRating = parseInt(rating, 10);
+  if (isNaN(numericRating) || numericRating < 1 || numericRating > 5) {
+    return { status: 400, body: { error: "Rating must be an integer between 1 and 5." } };
+  }
+
+  const normalizedProductId = productId && productId !== 'general' ? String(productId).trim() : null;
+  let resolvedProductName = 'General Boutique Experience';
+
+  if (normalizedProductId) {
+    const product = await Product.findByPk(normalizedProductId);
+    if (!product) {
+      return { status: 404, body: { error: "Product not found." } };
+    }
+    resolvedProductName = product.name;
+  }
+
+  const newReview = await Review.create({
+    productId: normalizedProductId,
+    productName: resolvedProductName,
+    customerName: customerName.trim(),
+    rating: numericRating,
+    comment: comment.trim(),
+    isReadByAdmin: false
+  });
+
+  const { updatedRating, updatedReviewsCount } = await recalculateProductRating(normalizedProductId);
+
+  return {
+    status: 201,
+    body: {
+      review: newReview,
+      updatedRating,
+      updatedReviewsCount
+    }
+  };
+}
+
+/** Formats database errors cleanly, surfacing Supabase pooler misconfigurations clearly. */
+function handleReviewError(res, err) {
+  const msg = err?.message || 'Database error';
+  if (msg.includes('tenant/user') || msg.includes('ENOTFOUND')) {
+    return res.status(503).json({
+      error: `Database connection error (${msg}). Please verify DATABASE_URL / DB_HOST matches your active Supabase pooler.`
+    });
+  }
+  return res.status(500).json({ error: msg });
+}
+
 app.get('/api/reviews', async (req, res) => {
   try {
     const reviews = await Review.findAll({
-      limit: 30,
-      order: [['created_at', 'DESC']]
+      limit: 50,
+      order: [['created_at', 'DESC']],
+      include: [{ model: Product, attributes: ['id', 'name'], required: false }]
     });
-    res.status(200).json(reviews);
+    const formatted = reviews.map(r => {
+      const json = r.toJSON();
+      return {
+        ...json,
+        productName: json.productName || json.Product?.name || 'General Boutique Experience'
+      };
+    });
+    res.status(200).json(formatted);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    handleReviewError(res, err);
+  }
+});
+
+app.post('/api/reviews', async (req, res) => {
+  try {
+    const { product_id, customer_name, rating, comment } = req.body || {};
+    const result = await createCustomerReview({
+      productId: product_id,
+      customerName: customer_name,
+      rating,
+      comment
+    });
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    handleReviewError(res, err);
   }
 });
 
@@ -627,49 +840,69 @@ app.get('/api/products/:id/reviews', async (req, res) => {
     });
     res.status(200).json(reviews);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    handleReviewError(res, err);
   }
 });
 
 app.post('/api/products/:id/reviews', async (req, res) => {
   try {
     const { id } = req.params;
-    const { customer_name, rating, comment } = req.body;
-
-    if (!customer_name || !comment || !rating) {
-      return res.status(400).json({ error: "Customer name, rating (1-5), and comment are required." });
-    }
-
-    const numericRating = parseInt(rating, 10);
-    if (isNaN(numericRating) || numericRating < 1 || numericRating > 5) {
-      return res.status(400).json({ error: "Rating must be an integer between 1 and 5." });
-    }
-
-    const product = await Product.findByPk(id);
-    if (!product) {
-      return res.status(404).json({ error: "Product not found." });
-    }
-
-    const newReview = await Review.create({
+    const { customer_name, rating, comment } = req.body || {};
+    const result = await createCustomerReview({
       productId: id,
-      customerName: customer_name.trim(),
-      rating: numericRating,
-      comment: comment.trim()
+      customerName: customer_name,
+      rating,
+      comment
     });
-
-    // Recalculate average rating and count for product
-    const allReviews = await Review.findAll({ where: { productId: id } });
-    const count = allReviews.length;
-    const totalRating = allReviews.reduce((sum, r) => sum + r.rating, 0);
-    const avgRating = count > 0 ? parseFloat((totalRating / count).toFixed(1)) : 4.5;
-
-    product.rating = avgRating;
-    product.reviewsCount = count;
-    await product.save();
-
-    res.status(201).json({ review: newReview, updatedRating: avgRating, updatedReviewsCount: count });
+    res.status(result.status).json(result.body);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    handleReviewError(res, err);
+  }
+});
+
+// Admin Review Management & Notification Endpoints
+app.get('/api/admin/reviews', async (req, res) => {
+  try {
+    const reviews = await Review.findAll({
+      order: [['created_at', 'DESC']],
+      include: [{ model: Product, attributes: ['id', 'name'], required: false }]
+    });
+    const formatted = reviews.map(r => {
+      const json = r.toJSON();
+      return {
+        ...json,
+        productName: json.productName || json.Product?.name || 'General Boutique Experience'
+      };
+    });
+    const unreadCount = formatted.filter(r => !r.isReadByAdmin).length;
+    res.status(200).json({ reviews: formatted, unreadCount });
+  } catch (err) {
+    handleReviewError(res, err);
+  }
+});
+
+app.patch('/api/admin/reviews/mark-all-read', async (req, res) => {
+  try {
+    await Review.update({ isReadByAdmin: true }, { where: { isReadByAdmin: false } });
+    res.status(200).json({ message: 'All reviews marked as read.', unreadCount: 0 });
+  } catch (err) {
+    handleReviewError(res, err);
+  }
+});
+
+app.patch('/api/admin/reviews/:id/read', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const review = await Review.findByPk(id);
+    if (!review) {
+      return res.status(404).json({ error: 'Review not found.' });
+    }
+    review.isReadByAdmin = true;
+    await review.save();
+    const unreadCount = await Review.count({ where: { isReadByAdmin: false } });
+    res.status(200).json({ review, unreadCount });
+  } catch (err) {
+    handleReviewError(res, err);
   }
 });
 
@@ -683,22 +916,17 @@ app.delete('/api/reviews/:id', async (req, res) => {
     const productId = review.productId;
     await review.destroy();
 
-    // Recalculate product rating
-    const allReviews = await Review.findAll({ where: { productId } });
-    const count = allReviews.length;
-    const totalRating = allReviews.reduce((sum, r) => sum + r.rating, 0);
-    const avgRating = count > 0 ? parseFloat((totalRating / count).toFixed(1)) : 4.5;
+    const { updatedRating, updatedReviewsCount } = await recalculateProductRating(productId);
+    const unreadCount = await Review.count({ where: { isReadByAdmin: false } });
 
-    const product = await Product.findByPk(productId);
-    if (product) {
-      product.rating = avgRating;
-      product.reviewsCount = count;
-      await product.save();
-    }
-
-    res.status(200).json({ message: "Review deleted successfully.", updatedRating: avgRating, updatedReviewsCount: count });
+    res.status(200).json({
+      message: "Review deleted successfully.",
+      updatedRating,
+      updatedReviewsCount,
+      unreadCount
+    });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    handleReviewError(res, err);
   }
 });
 
